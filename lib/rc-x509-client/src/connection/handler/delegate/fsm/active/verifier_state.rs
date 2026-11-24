@@ -25,9 +25,16 @@ use rc_x509_trust::{
     chain::{ChainBuildError, ChainVerifyError},
     trust_store::VerificationError,
 };
-use std::{iter, num::NonZeroUsize, sync::Arc};
+use std::{
+    iter,
+    num::NonZeroUsize,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 use tokio_util::bytes::Bytes;
-use tracing::{debug, error, trace};
+use tracing::{debug, error, trace, warn};
 
 use crate::{
     Payload,
@@ -35,8 +42,6 @@ use crate::{
     connection::AttestationVerifier,
     host_runtime::CorrelationId,
 };
-
-// TODO(dom): limit number and / or size of deferred payloads
 
 /// A [`Deferred`] verification for a single payload.
 ///
@@ -67,19 +72,65 @@ pub(crate) struct Deferred {
 ///
 /// This type holds the only copy of the deferred inputs - dropping this type
 /// without processing the content causes the in-flight messages to be lost.
+///
+/// The payloads of entries held by this iterator count towards the
+/// [`DeferredVerifierState`] pending limit until they are yielded (or this
+/// iterator is dropped).
+///
+/// # Deferred Limit Interaction
+///
+/// When [`Self::next()`] is called, the in-flight [`DeferredVerifierState`]
+/// payload bytes is decremented. This value is re-incremented once
+/// [`DeferredVerifierState::verify_or_defer()`] is called.
+///
 #[derive(Debug)]
 #[must_use = "dropping deferred validation iterator loses in-flight messages"]
-pub(super) struct DeferredValidations(iter::Flatten<std::vec::IntoIter<Vec<Deferred>>>);
+pub(super) struct DeferredValidations {
+    iter: iter::Flatten<std::vec::IntoIter<Vec<Deferred>>>,
+
+    /// The number of entries in `iter` not yet yielded.
+    remaining: usize,
+
+    /// The total payload size (in bytes) of entries in `iter` not yet yielded.
+    remaining_bytes: usize,
+
+    /// The [`DeferredVerifierState`] pending byte count, decremented by the
+    /// payload size of each entry as it leaves this iterator.
+    pending_bytes: Arc<AtomicUsize>,
+}
 
 impl Iterator for DeferredValidations {
     type Item = Deferred;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next()
+        let v = self.iter.next()?;
+        let n = v.payload.len();
+        self.remaining -= 1;
+        self.remaining_bytes -= n;
+        self.pending_bytes.fetch_sub(n, Ordering::Relaxed);
+        Some(v)
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.0.size_hint()
+        (self.remaining, Some(self.remaining))
+    }
+}
+
+impl ExactSizeIterator for DeferredValidations {}
+
+impl Drop for DeferredValidations {
+    fn drop(&mut self) {
+        if self.remaining > 0 {
+            warn!(
+                n_dropped = %self.remaining,
+                n_bytes = %self.remaining_bytes,
+                "dropping unprocessed deferred validations"
+            );
+        }
+
+        // Any entries not yielded are lost, and no longer pending.
+        self.pending_bytes
+            .fetch_sub(self.remaining_bytes, Ordering::Relaxed);
     }
 }
 
@@ -93,8 +144,6 @@ pub(super) enum VerifyFailure {
     /// The specified [`CertId`] is not known locally, so the verification
     /// cannot complete.
     ///
-    /// The returned [``]
-    ///
     /// Fetch this certificate and call [`DeferredVerifierState::add_certs()`]
     /// to complete verification.
     MissingCert {
@@ -107,6 +156,16 @@ pub(super) enum VerifyFailure {
         /// The number of deferred payloads waiting for this [`CertId`] in order
         /// to complete verification.
         deferred_count: NonZeroUsize,
+    },
+
+    /// Verification could not complete due to a missing certificate, but the
+    /// maximum total payload size of pending [`Deferred`] verifications would
+    /// be exceeded and the payload was dropped.
+    ///
+    /// The payload was not delivered.
+    DeferredLimitReached {
+        /// The certificate that is required for verification to complete.
+        missing_cert_id: CertId,
     },
 
     /// The verification failed for a terminal reason and the included
@@ -134,12 +193,48 @@ pub(super) enum VerifyFailure {
 /// enforced within the [`AttestationVerifier`] itself, meaning any valid chain
 /// will eventually be processed, and maliciously constructed requests will fail
 /// with a chain length error after bounded validation attempts.
-#[derive(Debug, Default)]
+///
+/// ## Max Pending Payload Bytes
+///
+/// The (approximate) total [`Payload`] size (in bytes) of [`Deferred`]
+/// verifications pending at any one time is bounded by the limit passed to
+/// [`Self::new()`]. A payload that would cause the limit to be
+/// exceeded is rejected, returning [`VerifyFailure::DeferredLimitReached`].
+///
+/// Pending verifications include both those waiting on a missing certificate,
+/// and those "in-flight" within a [`DeferredValidations`] returned by
+/// [`Self::add_certs()`] that have not yet been yielded by the iterator.
+///
+/// # Concurrent Use
+///
+/// A previously deferred payload that is revalidated is never rejected under
+/// single threaded workload, but limit enforcement is approximate under
+/// concurrent use (i.e. with per-call mutex locks) and a previously deferred
+/// payload MAY be rejected later during re-verification.
+#[derive(Debug)]
 pub(super) struct DeferredVerifierState {
     deferred: HashMap<DangerousComparableId<'static, CertId>, Vec<Deferred>>,
+
+    /// The total payload size (in bytes) of [`Deferred`] entries in `deferred`
+    /// plus those not yet yielded by any outstanding [`DeferredValidations`].
+    pending_bytes: Arc<AtomicUsize>,
+
+    /// The maximum value of `pending_bytes` permitted when deferring a new
+    /// verification.
+    max_pending_bytes: usize,
 }
 
 impl DeferredVerifierState {
+    /// Initialise a new [`DeferredVerifierState`] that bounds the total payload
+    /// size of pending [`Deferred`] verifications to `max_pending_bytes`.
+    pub(super) fn new(max_pending_bytes: usize) -> Self {
+        Self {
+            deferred: HashMap::default(),
+            pending_bytes: Arc::default(),
+            max_pending_bytes,
+        }
+    }
+
     /// Add `unparsed_certs` to `verifier`, returning a set of
     /// [`DeferredValidations`] if one or more certificates have previously
     /// blocked a verification from proceeding.
@@ -171,6 +266,9 @@ impl DeferredVerifierState {
         debug!(n = unparsed_certs.len(), "processing batched cert push");
 
         let mut to_verify = Vec::new();
+        let mut deferred_count = 0;
+        let mut deferred_payload_bytes = 0;
+
         let mut certs = Vec::with_capacity(unparsed_certs.len());
         for bytes in unparsed_certs {
             let cert = match UntrustedCertBytes::parse(bytes) {
@@ -192,12 +290,16 @@ impl DeferredVerifierState {
             );
 
             if let Some(v) = self.deferred.remove(cert_id) {
+                let this_bytes = v.iter().map(|d| d.payload.len()).sum::<usize>();
                 debug!(
                     %cert_id,
                     n_deferred = v.len(),
+                    payload_bytes_deferred = %this_bytes,
                     "pushed cert will be used for deferred verification"
                 );
 
+                deferred_count += v.len();
+                deferred_payload_bytes += this_bytes;
                 to_verify.push(v);
             }
 
@@ -210,7 +312,14 @@ impl DeferredVerifierState {
             return Ok(None);
         }
 
-        Ok(Some(DeferredValidations(to_verify.into_iter().flatten())))
+        // Entries move from `deferred` into the returned iterator, so the
+        // pending byte count is unchanged.
+        Ok(Some(DeferredValidations {
+            iter: to_verify.into_iter().flatten(),
+            remaining: deferred_count,
+            remaining_bytes: deferred_payload_bytes,
+            pending_bytes: Arc::clone(&self.pending_bytes),
+        }))
     }
 
     /// Attempt to authenticate `payload` using `verifier`.
@@ -234,6 +343,11 @@ impl DeferredVerifierState {
     /// obtained, and the request (payload + verification inputs) is retained
     /// internally until the appropriate certificate is passed to
     /// [`Self::add_certs()`] (outcome 3).
+    ///
+    /// If this call returns [`Err`] with [`VerifyFailure::DeferredLimitReached`]
+    /// then verification could not complete due to a missing certificate, but
+    /// deferring it would exceed the maximum pending payload bytes (see
+    /// [`Self::new()`]), so the payload was dropped.
     ///
     /// If this call returns [`Err`] with any other [`VerifyFailure`], then
     /// `payload` is untrusted (potentially proven as fraudulent) and must not
@@ -328,8 +442,37 @@ impl DeferredVerifierState {
     }
 
     /// Private helper to register a [`Deferred`] to be processed once
-    /// `missing_cert_id` is observed.
+    /// `missing_cert_id` is observed, if doing so does not exceed the maximum
+    /// pending payload bytes.
     fn add_deferred(&mut self, missing_cert_id: CertId, params: Deferred) -> VerifyFailure {
+        let max_pending_bytes = self.max_pending_bytes;
+        let payload_bytes = params.payload.len();
+        let pending_bytes = self.pending_bytes.load(Ordering::Relaxed);
+
+        if pending_bytes.saturating_add(payload_bytes) > max_pending_bytes {
+            warn!(
+                %missing_cert_id,
+                correlation_id=%params.correlation_id,
+                pending_bytes,
+                payload_bytes,
+                max_pending_bytes,
+                "deferred verification limit reached"
+            );
+            return VerifyFailure::DeferredLimitReached { missing_cert_id };
+        }
+
+        let total_pending_bytes = self
+            .pending_bytes
+            .fetch_add(payload_bytes, Ordering::Relaxed);
+
+        debug!(
+            %total_pending_bytes,
+            %payload_bytes,
+            cert_id = %params.signing_cert_id,
+            correlation_id = %params.correlation_id,
+            "deferred payload verification"
+        );
+
         let queue = self
             .deferred
             .entry(missing_cert_id.as_dangerous_comparable().into_owned())
@@ -382,9 +525,11 @@ mod tests {
     use super::*;
 
     use assert_matches::assert_matches;
-    use proptest::prelude::*;
+    use hashbrown::HashSet;
+    use proptest::{prelude::*, sample};
+    use rc_crypto::certificate::Certificate;
     use rc_x509_test_helpers::test_issuer::{TestCA, TestChain, ValidChain, arbitrary_chain};
-    use rc_x509_trust::trust_store::MemoryCertCache;
+    use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
     use tokio_util::bytes::Bytes;
 
     static CA: TestCA = TestCA::new();
@@ -396,7 +541,7 @@ mod tests {
     /// signals the payload is trusted.
     #[test]
     fn test_immediate_verify() {
-        let mut verifier = DeferredVerifierState::default();
+        let mut verifier = DeferredVerifierState::new(usize::MAX);
         let hostname = EndpointHostname::try_from("itsallbroken.com".to_string()).unwrap();
 
         let mock = MockVerifier::default().with_verify_ret([Ok(())]);
@@ -441,19 +586,43 @@ mod tests {
         ) {
             test_prop_add_bad_certs(chain, bad_der, position);
         }
+
+        /// Generates a random set of chains for the same root, and then derives
+        /// a random set of "push cert" and "dispatch" operations to apply to
+        /// the verifier state.
+        ///
+        /// This effectively randomises cert pushes and dispatch requests,
+        /// ensuring all dispatches eventually complete (once all certs it asks
+        /// for are delivered) and that the deferred payload limit is respected
+        /// at all times; if a dispatch request would exceed the limit it is
+        /// immediately rejected.
+        ///
+        /// This runs in conjunction with the real [`TrustStore`] verifier,
+        /// ensuring they integrate correctly.
+        #[test]
+        fn prop_deferred_payload_limit(
+            (certs, ops) in prop::collection::vec(
+                arbitrary_chain(&CA, 0..=3_u8, ValidChain::default()).prop_map(Arc::new),
+                1..=3,
+            ).prop_flat_map(|chains| (
+                Just(non_root_certs(&chains)),
+                prop::collection::vec(arbitrary_op(chains), 0..64),
+            )),
+        ) {
+            test_prop_deferred_payload_limit(certs, ops);
+        }
     }
 
     fn test_prop_deferred_verify_integration(chain: TestChain, input_payload: Bytes) {
-        // Init the deferred payload verifier.
-        let mut verifier = DeferredVerifierState::default();
+        // Init the deferred payload verifier, with a limit that allows exactly
+        // one copy of the payload to be deferred - re-deferring the payload
+        // yielded from a DeferredValidations must never hit this limit.
+        let mut verifier = DeferredVerifierState::new(input_payload.len());
         let hostname = EndpointHostname::try_from("leaf.itsallbroken.com".to_string()).unwrap();
 
         // And init a real verifier with the test root to ensure the two work
         // together:
-        let trust_store = rc_x509_trust::trust_store::TrustStore::new(
-            [chain.root()],
-            MemoryCertCache::new(1024 * 1024),
-        );
+        let trust_store = TrustStore::new([chain.root()], MemoryCertCache::new(1024 * 1024));
 
         // Generate a valid signature from this chain:
         let sig = chain.leaf.sign(&input_payload);
@@ -593,7 +762,7 @@ mod tests {
     }
 
     fn test_prop_add_bad_certs(chain: TestChain, bad_der: Bytes, position: prop::sample::Index) {
-        let mut verifier = DeferredVerifierState::default();
+        let mut verifier = DeferredVerifierState::new(usize::MAX);
 
         // Build a batch of otherwise valid certificates.
         let mut certs = chain
@@ -620,5 +789,231 @@ mod tests {
             *err,
             ProtocolError::CertPush(crate::codec::CertPushViolation::InvalidDer(_))
         );
+    }
+
+    const DEFERRED_TEST_LIMIT_BYTES: usize = 256;
+
+    /// A random operation to apply to the verifier state.
+    #[derive(Debug, Clone)]
+    enum Op {
+        // Attempt to dispatch this payload.
+        Dispatch(Bytes, CertId, Signature),
+
+        // Push this certificate into the local state.
+        CertPush(Certificate),
+    }
+
+    /// Return all the non-root certs across all `chains`.
+    fn non_root_certs(chains: &[Arc<TestChain>]) -> Vec<Certificate> {
+        chains
+            .iter()
+            .flat_map(|c| c.intermediates.iter().chain(iter::once(&c.leaf)))
+            .map(|v| v.cert().clone())
+            .collect()
+    }
+
+    fn arbitrary_op(chains: Vec<Arc<TestChain>>) -> impl Strategy<Value = Op> {
+        let certs = non_root_certs(&chains);
+
+        prop_oneof!(
+            // Dispatch:
+            2 => (
+                sample::select(chains),
+                arbitrary_bytes(0..=DEFERRED_TEST_LIMIT_BYTES / 2),
+            ).prop_map(|(chain, payload)| {
+                // Pick a random chain and produce a signature from the leaf.
+                let signature = chain.leaf.sign(&payload);
+                Op::Dispatch(payload, chain.leaf.cert().cert_id().to_owned(), signature)
+            }),
+
+            // Pick a random cert from the set of all certs and push it.
+            1 => sample::select(certs).prop_map(Op::CertPush),
+        )
+    }
+
+    fn test_prop_deferred_payload_limit(certs: Vec<Certificate>, ops: Vec<Op>) {
+        let mut verifier = DeferredVerifierState::new(DEFERRED_TEST_LIMIT_BYTES);
+        let hostname = EndpointHostname::try_from("leaf.itsallbroken.com".to_string()).unwrap();
+
+        let trust_store = TrustStore::new([CA.root_cert()], MemoryCertCache::new(1024 * 1024));
+
+        assert_eq!(DEFERRED_TEST_LIMIT_BYTES, verifier.max_pending_bytes);
+
+        // Helper to assert expected invariants whenever a new payload is
+        // verified, and update a model of the verification state.
+        //
+        // Returns the verification result.
+        let mut deferred_bytes = 0;
+        let mut missing_certs = HashSet::new();
+        let process = |verifier: &mut DeferredVerifierState,
+                       deferred_bytes: &mut usize,
+                       missing_certs: &mut HashSet<DangerousComparableId<'static, CertId>>,
+                       bytes: Payload,
+                       cert_id: CertId,
+                       signature: Signature| {
+            let this_len = bytes.len();
+
+            let ret = verifier.verify_or_defer(
+                &trust_store,
+                &hostname,
+                CONNECTION_ID.clone(),
+                CORRELATION_ID,
+                cert_id,
+                signature,
+                bytes,
+            );
+
+            match &ret {
+                Ok(_) => {
+                    // Success! The payload was never pending, so the pending
+                    // byte count is unchanged.
+                    assert_eq!(
+                        *deferred_bytes,
+                        verifier.pending_bytes.load(Ordering::Relaxed)
+                    );
+                }
+
+                Err(VerifyFailure::MissingCert {
+                    missing_cert_id, ..
+                }) => {
+                    *deferred_bytes += this_len;
+                    missing_certs.insert(missing_cert_id.as_dangerous_comparable().into_owned());
+
+                    // This payload was queued for deferred validation.
+                    assert!(*deferred_bytes <= DEFERRED_TEST_LIMIT_BYTES);
+                    assert_eq!(
+                        *deferred_bytes,
+                        verifier.pending_bytes.load(Ordering::Relaxed)
+                    );
+                }
+
+                Err(VerifyFailure::DeferredLimitReached { .. }) => {
+                    // The limit would be breached by deferring this payload.
+                    assert!(*deferred_bytes + this_len > DEFERRED_TEST_LIMIT_BYTES);
+                }
+
+                Err(e) => unreachable!("{e:?}"),
+            };
+
+            ret
+        };
+
+        // Process the randomised operations to push certs / fire dispatch
+        // requests.
+        //
+        // In some test runs, all the certs necessary will be selected for
+        // pre-pushing covering the happy path, but in the majority of test
+        // cases (probabilistically!) only some or none of the certs in a chain
+        // will be pushed prior to a dispatch using that chain. This causes a
+        // deferred validation to be enqueued until the required certs are
+        // randomly selected to be pushed, or all pending certs are pushed at
+        // the end of this test.
+        for op in ops {
+            // Invariants maintained by the client and test for every op.
+            //
+            // Zero-length payloads may be deferred, so missing certs do not
+            // imply non-zero deferred bytes.
+            if missing_certs.is_empty() {
+                assert_eq!(deferred_bytes, 0);
+            }
+            assert!(deferred_bytes <= DEFERRED_TEST_LIMIT_BYTES);
+            assert_eq!(
+                deferred_bytes,
+                verifier.pending_bytes.load(Ordering::Relaxed)
+            );
+
+            match op {
+                Op::Dispatch(bytes, cert_id, signature) => {
+                    let _ = process(
+                        &mut verifier,
+                        &mut deferred_bytes,
+                        &mut missing_certs,
+                        Payload::from(bytes),
+                        cert_id,
+                        signature,
+                    );
+                }
+
+                Op::CertPush(cert) => {
+                    let was_missing = missing_certs
+                        .remove(&cert.cert_id().as_dangerous_comparable().into_owned());
+
+                    let deferred = match verifier
+                        .add_certs(&trust_store, vec![UntrustedCertBytes::new(cert.as_der())])
+                        .expect("valid cert push infallible")
+                    {
+                        Some(v) => {
+                            assert!(was_missing);
+                            v
+                        }
+                        None => {
+                            assert!(!was_missing);
+                            continue;
+                        }
+                    };
+
+                    for v in deferred {
+                        // Yielded entries are no longer pending.
+                        deferred_bytes -= v.payload.len();
+                        assert_eq!(
+                            deferred_bytes,
+                            verifier.pending_bytes.load(Ordering::Relaxed)
+                        );
+
+                        let _ = process(
+                            &mut verifier,
+                            &mut deferred_bytes,
+                            &mut missing_certs,
+                            v.payload,
+                            v.signing_cert_id,
+                            v.signature,
+                        );
+                    }
+                }
+            }
+        }
+
+        // Complete all pending verifications by pushing each missing cert,
+        // re-verifying the payloads it unblocks until all verifications
+        // complete successfully.
+        //
+        // This specifically pushes only the certs that are asked for, not the
+        // full set, which ensures that this is sufficient to complete verifications.
+        while let Some(cert_id) = missing_certs.iter().next().cloned() {
+            missing_certs.remove(&cert_id);
+
+            let cert = certs
+                .iter()
+                .find(|c| c.cert_id().as_dangerous_comparable() == cert_id)
+                .expect("missing cert must be from a test chain");
+
+            let deferred = verifier
+                .add_certs(&trust_store, vec![UntrustedCertBytes::new(cert.as_der())])
+                .expect("valid cert push infallible")
+                .expect("missing cert must have pending deferred verifications");
+
+            for v in deferred {
+                // Yielded entries are no longer pending.
+                deferred_bytes -= v.payload.len();
+
+                // Either verified, or re-deferred waiting on the next cert in
+                // the chain - never dropped.
+                assert_matches!(
+                    process(
+                        &mut verifier,
+                        &mut deferred_bytes,
+                        &mut missing_certs,
+                        v.payload,
+                        v.signing_cert_id,
+                        v.signature,
+                    ),
+                    Ok(_) | Err(VerifyFailure::MissingCert { .. })
+                );
+            }
+        }
+
+        // No verifications remain pending.
+        assert!(verifier.deferred.is_empty());
+        assert_eq!(verifier.pending_bytes.load(Ordering::Relaxed), 0);
     }
 }

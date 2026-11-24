@@ -37,7 +37,7 @@ use crate::{
             state::State,
         },
     },
-    dispatch::Dispatch,
+    dispatch::{Dispatch, DispatchError},
     host_runtime::CorrelationId,
 };
 
@@ -50,10 +50,10 @@ pub(crate) struct Active {
 }
 
 impl Active {
-    pub(crate) fn new(connection_id: ConnectionId) -> Self {
+    pub(crate) fn new(connection_id: ConnectionId, max_deferred_payload_bytes: usize) -> Self {
         Self {
             connection_id,
-            payload_verifier_state: DeferredVerifierState::default(),
+            payload_verifier_state: DeferredVerifierState::new(max_deferred_payload_bytes),
         }
     }
 
@@ -242,7 +242,8 @@ where
         // Broadly speaking, this falls into one of three categories:
         //
         //  * Everything is fine, dispatch the payload.
-        //  * A cert necessary for validation isn't known locally, fetch it.
+        //  * A cert necessary for validation isn't known locally, defer and
+        //    fetch the cert (or the deferred limit is reached).
         //  * Something is very, very wrong.
         //
         let payload = match verify_ret {
@@ -276,6 +277,19 @@ where
                     &self.stop,
                 )
                 .await;
+
+                return State::Active(self);
+            }
+
+            // A certificate is missing, but deferring this verification would
+            // exceed the pending payload byte limit so the payload was dropped.
+            //
+            // Inform the server this request will not be delivered (logged
+            // internally).
+            Err(VerifyFailure::DeferredLimitReached { .. }) => {
+                self.dispatch
+                    .report_error(correlation_id, DispatchError::DeferredLimitReached)
+                    .await;
 
                 return State::Active(self);
             }

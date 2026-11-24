@@ -182,6 +182,132 @@ async fn test_dispatch_handler_error() {
     client.shutdown().await;
 }
 
+/// Deferred dispatches are bounded by the configured payload size limit - once
+/// reached, further dispatches that must be deferred are refused until a
+/// deferred dispatch completes.
+#[tokio::test]
+async fn test_deferred_limit() {
+    logging::init();
+
+    // The limit fits 4 deferred dispatches, refusing the 5th.
+    //
+    // The verified payload is the encoded dispatch request, which is slightly
+    // larger than the application request bytes.
+    const REQUEST_LEN: usize = 10_000;
+    const LIMIT: usize = 4 * REQUEST_LEN + REQUEST_LEN / 2;
+    let request = Bytes::from(vec![42; REQUEST_LEN]);
+
+    let chain_a = TestChain::build(&CA, 1, &ValidChain::default());
+    let chain_b = TestChain::build(&CA, 1, &ValidChain::default());
+
+    let mut client = TestClientBuilder::default()
+        .with_testing_roots(chain_a.root()) // Both chains use same CA.
+        .with_max_deferred_payload_bytes(LIMIT)
+        .build();
+    let mut conn = client.new_connection().await;
+    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+
+    let mut make_correlation_id = (0..).map(CorrelationId::new);
+
+    // 1. Defer a single dispatch for chain A.
+    let correlation_id_a = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id_a,
+        &chain_a.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::ChainFetch { .. }
+    );
+
+    // 2. Defer 3 dispatches for chain B, reaching the limit.
+    for _ in 0..3 {
+        let correlation_id = make_correlation_id.next().unwrap();
+        conn.send(Ok(conn.new_magic_tunnel_dispatch(
+            correlation_id,
+            &chain_b.leaf,
+            URI,
+            request.clone(),
+        )))
+        .await;
+        assert_matches!(
+            conn.recv().await.into_inner(),
+            ClientToServer::ChainFetch { .. }
+        );
+    }
+
+    // 3. The 5th deferred dispatch is refused.
+    let correlation_id = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id,
+        &chain_b.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::DispatchResponse {
+            correlation_id: got,
+            result: v1::dispatch_response::Result::Error(e),
+        } => {
+            assert_eq!(got, correlation_id);
+            assert_eq!(
+                e,
+                v1::dispatch_response::DispatchError::DeferredLimitReached as i32
+            );
+        }
+    );
+
+    // 4. Complete the chain A dispatch.
+    conn.push_chain(&chain_a).await;
+    assert_eq!(
+        conn.get_application_dispatch().await.correlation_id(),
+        correlation_id_a
+    );
+
+    // 5. Which frees space for exactly one more deferred dispatch.
+    let correlation_id = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id,
+        &chain_b.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::ChainFetch { .. }
+    );
+    let correlation_id = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id,
+        &chain_b.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::DispatchResponse {
+            correlation_id: got,
+            result: v1::dispatch_response::Result::Error(e),
+        } => {
+            assert_eq!(got, correlation_id);
+            assert_eq!(
+                e,
+                v1::dispatch_response::DispatchError::DeferredLimitReached as i32
+            );
+        }
+    );
+
+    // Signal the client library shutdown:
+    client.shutdown().await;
+}
+
 proptest! {
     /// A defective chain always causes a protocol error to be raised. The
     /// client then stops processing further messages.

@@ -54,6 +54,7 @@ impl<V> Fsm<PreHandshake, V> {
         app_info: AppInfo,
         verifier: V,
         endpoint_hostname: EndpointHostname,
+        max_deferred_payload_bytes: usize,
     ) -> Self {
         Self {
             instance_state,
@@ -61,6 +62,7 @@ impl<V> Fsm<PreHandshake, V> {
             dispatch,
             verifier,
             endpoint_hostname,
+            max_deferred_payload_bytes,
             state: PreHandshake { app_info },
         }
     }
