@@ -224,7 +224,7 @@ async fn test_deferred_limit() {
     );
 
     // 2. Defer 3 dispatches for chain B, reaching the limit.
-    for _ in 0..3 {
+    for i in 0..3 {
         let correlation_id = make_correlation_id.next().unwrap();
         conn.send(Ok(conn.new_magic_tunnel_dispatch(
             correlation_id,
@@ -233,10 +233,14 @@ async fn test_deferred_limit() {
             request.clone(),
         )))
         .await;
-        assert_matches!(
-            conn.recv().await.into_inner(),
-            ClientToServer::ChainFetch { .. }
-        );
+
+        // Only the first deferral for this leaf causes a fetch.
+        if i == 0 {
+            assert_matches!(
+                conn.recv().await.into_inner(),
+                ClientToServer::ChainFetch { .. }
+            );
+        }
     }
 
     // 3. The 5th deferred dispatch is refused.
@@ -278,10 +282,9 @@ async fn test_deferred_limit() {
         request.clone(),
     )))
     .await;
-    assert_matches!(
-        conn.recv().await.into_inner(),
-        ClientToServer::ChainFetch { .. }
-    );
+    // (no fetch request - because it's not the first deferral for this cert)
+
+    // But another dispatch will fail because the limit has been reached again:
     let correlation_id = make_correlation_id.next().unwrap();
     conn.send(Ok(conn.new_magic_tunnel_dispatch(
         correlation_id,

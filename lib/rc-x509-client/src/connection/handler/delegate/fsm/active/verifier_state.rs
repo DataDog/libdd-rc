@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use hashbrown::HashMap;
+use hashbrown::{HashMap, hash_map::Entry};
 use rc_crypto::{
     Signature,
     certificate::id::{CertId, DangerousComparableId},
@@ -156,6 +156,14 @@ pub(super) enum VerifyFailure {
         /// The number of deferred payloads waiting for this [`CertId`] in order
         /// to complete verification.
         deferred_count: NonZeroUsize,
+
+        /// True if this dispatch was the first verification to be deferred for
+        /// `missing_cert_id`.
+        ///
+        /// This should be used to avoid sending repeated requests to the
+        /// backend; the caller that receives a true value for this flag is
+        /// responsible for submitting the cert fetch request.
+        is_first_for_this_cert: bool,
     },
 
     /// Verification could not complete due to a missing certificate, but the
@@ -473,16 +481,19 @@ impl DeferredVerifierState {
             "deferred payload verification"
         );
 
-        let queue = self
+        let entry = self
             .deferred
-            .entry(missing_cert_id.as_dangerous_comparable().into_owned())
-            .or_default();
+            .entry(missing_cert_id.as_dangerous_comparable().into_owned());
 
+        let is_first_for_this_cert = matches!(entry, Entry::Vacant(_));
+
+        let queue = entry.or_default();
         queue.push(params);
 
         VerifyFailure::MissingCert {
             missing_cert_id,
             deferred_count: NonZeroUsize::new(queue.len()).unwrap(),
+            is_first_for_this_cert,
         }
     }
 }
@@ -649,7 +660,11 @@ mod tests {
             )
             .expect_err("must fail due to missing cert");
 
-        assert_matches!(err, VerifyFailure::MissingCert { deferred_count, missing_cert_id } => {
+        assert_matches!(err, VerifyFailure::MissingCert {
+            deferred_count,
+            missing_cert_id,
+            is_first_for_this_cert,
+        } => {
             // There must be exactly one deferred payload to verify.
             assert_eq!(deferred_count.get(), 1);
 
@@ -658,6 +673,8 @@ mod tests {
                 missing_cert_id.as_dangerous_comparable(),
                 chain.leaf.cert().cert_id().as_dangerous_comparable(),
             );
+
+            assert!(is_first_for_this_cert);
         });
 
         // Add the leaf cert which allows the deferred verifications to be
@@ -710,7 +727,11 @@ mod tests {
                 )
                 .expect_err("must fail due to missing cert");
 
-            assert_matches!(err, VerifyFailure::MissingCert { missing_cert_id, deferred_count } => {
+            assert_matches!(err, VerifyFailure::MissingCert {
+                missing_cert_id,
+                deferred_count,
+                is_first_for_this_cert,
+            } => {
                 // The error should be asking for the expected cert:
                 assert_eq!(
                     missing_cert_id.as_dangerous_comparable(),
@@ -719,6 +740,9 @@ mod tests {
 
                 // There must be exactly one deferred payload to verify.
                 assert_eq!(deferred_count.get(), 1);
+
+                // Which means this is the first deferred payload for this cert.
+                assert!(is_first_for_this_cert);
             });
 
             // Inserting this intermediate "cert" allows the verification to
@@ -874,10 +898,13 @@ mod tests {
                 }
 
                 Err(VerifyFailure::MissingCert {
-                    missing_cert_id, ..
+                    missing_cert_id,
+                    is_first_for_this_cert,
+                    ..
                 }) => {
                     *deferred_bytes += this_len;
-                    missing_certs.insert(missing_cert_id.as_dangerous_comparable().into_owned());
+                    let was_missing = missing_certs
+                        .insert(missing_cert_id.as_dangerous_comparable().into_owned());
 
                     // This payload was queued for deferred validation.
                     assert!(*deferred_bytes <= DEFERRED_TEST_LIMIT_BYTES);
@@ -885,6 +912,11 @@ mod tests {
                         *deferred_bytes,
                         verifier.pending_bytes.load(Ordering::Relaxed)
                     );
+
+                    // The return flag should identify this as the first
+                    // deferred payload iff it has not previously asked for this
+                    // cert.
+                    assert_eq!(was_missing, *is_first_for_this_cert);
                 }
 
                 Err(VerifyFailure::DeferredLimitReached { .. }) => {
