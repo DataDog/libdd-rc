@@ -119,8 +119,9 @@ impl<V> Main<V> {
     /// Replace the signature verifier with `v`, reducing the security of this
     /// client to whatever `v` enforces.
     ///
-    /// This is available in debug builds only, for use by test harnesses.
-    #[cfg(debug_assertions)]
+    /// This is available in debug builds (or with the `_danger` feature
+    /// enabled) only, for use by test harnesses.
+    #[cfg(any(debug_assertions, feature = "_danger"))]
     pub fn with_testing_verifier<U>(self, v: U) -> Main<U> {
         error!("TESTING MODE: overriding signature verifier - security is reduced");
 

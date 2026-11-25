@@ -59,6 +59,11 @@ default = ["fips"]
 fips = ["rc-x509-trust/fips", "rc-crypto/fips"]
 non-fips = ["rc-x509-trust/non-fips", "rc-crypto/non-fips"]
 
+# Enable test-only functionality in release builds for benchmarking.
+#
+# This reduces the security of the client - NEVER enable in production builds.
+_danger = []
+
 [package.metadata.docs.rs]
 rustc-args = ["--cfg", "tracing_unstable"]
 rustdoc-args = ["--cfg", "tracing_unstable"]

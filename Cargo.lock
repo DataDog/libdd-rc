@@ -1683,6 +1683,7 @@ name = "rc-x509-test-client-harness"
 version = "0.3.0"
 dependencies = [
  "assert_matches",
+ "criterion",
  "proptest",
  "rc-crypto",
  "rc-x509-client",

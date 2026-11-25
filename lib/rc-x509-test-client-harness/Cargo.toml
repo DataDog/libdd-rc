@@ -62,5 +62,19 @@ non-fips = [
 	"rc-x509-trust/non-fips",
 ]
 
+# Allow testing roots in release builds, as required by the benchmarks. Never
+# enable in real world / prod usage.
+_danger = ["rc-x509-client/_danger"]
+
 [dev-dependencies]
+criterion = "0.8"
 proptest = "1.12.0"
+
+[lib]
+# Disable the stdlib benchmark harness and use Criterion exclusively.
+bench = false
+
+[[bench]]
+name = "benches"
+harness = false
+required-features = ["_danger"]
