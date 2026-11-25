@@ -13,3 +13,4 @@
 // limitations under the License.
 
 pub(crate) mod dispatch;
+pub(crate) mod dispatch_cert_miss;

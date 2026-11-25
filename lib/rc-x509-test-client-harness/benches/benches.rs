@@ -20,6 +20,10 @@ use runs::*;
 use criterion::{criterion_group, criterion_main};
 
 // List benchmarks here.
-criterion_group!(benches, dispatch::dispatch_happy_path);
+criterion_group!(
+    benches,
+    dispatch::dispatch_happy_path,
+    dispatch_cert_miss::dispatch_cert_miss
+);
 
 criterion_main!(benches);
