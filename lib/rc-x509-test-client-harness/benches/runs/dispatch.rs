@@ -25,7 +25,7 @@ use rc_x509_test_helpers::test_issuer::TestChain;
 use tokio::runtime::Runtime;
 use tokio_util::bytes::Bytes;
 
-const URI: &str = "rc.x509.magic_tunnel.remote_config.v1.DebugService/Ping";
+pub(crate) const URI: &str = "rc.x509.magic_tunnel.remote_config.v1.DebugService/Ping";
 
 struct Params {
     name: &'static str,
@@ -132,7 +132,7 @@ fn run_iters(
 
 /// Send `dispatch` to the client, respond to it as the application, and wait
 /// for the client to deliver the response to the server.
-async fn round_trip(
+pub(crate) async fn round_trip(
     conn: &mut TestConn,
     dispatch: rc_x509_client::codec::ServerToClient,
     correlation_id: CorrelationId,

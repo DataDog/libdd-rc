@@ -14,3 +14,4 @@
 
 pub(crate) mod dispatch;
 pub(crate) mod dispatch_cert_miss;
+pub(crate) mod dispatch_cold_start;

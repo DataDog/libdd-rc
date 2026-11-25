@@ -23,7 +23,8 @@ use criterion::{criterion_group, criterion_main};
 criterion_group!(
     benches,
     dispatch::dispatch_happy_path,
-    dispatch_cert_miss::dispatch_cert_miss
+    dispatch_cert_miss::dispatch_cert_miss,
+    dispatch_cold_start::dispatch_cold_start
 );
 
 criterion_main!(benches);
