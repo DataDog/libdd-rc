@@ -1660,6 +1660,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc-x509-proto-helpers"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rc-crypto",
+ "twox-hash",
+ "xorf",
+]
+
+[[package]]
 name = "rc-x509-roots"
 version = "1.1.0"
 dependencies = [
@@ -1714,9 +1724,7 @@ dependencies = [
  "rustls-webpki",
  "thiserror",
  "tracing",
- "twox-hash",
  "valuable",
- "xorf",
 ]
 
 [[package]]
