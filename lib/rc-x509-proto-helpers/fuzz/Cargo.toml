@@ -1,0 +1,50 @@
+# Copyright 2026-Present Datadog, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+[package]
+name = "rc-x509-proto-helpers-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+
+[lints]
+workspace = true
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+rc-crypto.workspace = true
+rc-x509-proto.workspace = true
+rc-x509-proto-helpers = { version = "0.1.0", path = "..", default-features = false }
+
+# Used by build.rs to generate the seed corpus.
+#
+[build-dependencies]
+twox-hash = "2.1.5"
+xorf = { version = "0.13.0", default-features = false, features = ["binary-fuse"] }
+
+[features]
+default = ["fips"]
+fips = ["rc-crypto/fips", "rc-x509-proto-helpers/fips"]
+non-fips = ["rc-crypto/non-fips", "rc-x509-proto-helpers/non-fips"]
+
+[[bin]]
+name = "cert_fuse_filter"
+path = "fuzz_targets/cert_fuse_filter.rs"
+test = false
+doc = false
+bench = false
