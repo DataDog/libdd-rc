@@ -1,0 +1,206 @@
+// X509 certificate revocation protocol.
+//
+// Revocation state is synchronised by the backend during the opening connection
+// handshake (or at any time after) using the convergence protocol described
+// below. No dispatch requests / payloads will be delivered to the client until
+// it confirms the desired CRL state has been applied locally.
+//
+// In cases where the current client CRL state matches the desired CRL state:
+//
+// ```text
+//                   ┌───────────────┐     ┌────────┐
+//                   │ Remote Config │     │ Client │
+//                   └───────┬───────┘     └────┬───┘
+//                           │                  │
+//                           │ 1. ClientHello   │
+//                           │   (CRLs: {id1})  │
+//                           │◄─────────────────┤
+//                           │                  │
+//                           │ 2. ClientHelloAck│
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │       ...        │
+//                           │   (dispatch)     │
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │                  │
+// ```
+//
+// In the above:
+//
+//   1. The client transmits the `ClientHello` handshake, advertising an
+//      `ClientRevocationState` containing a single revocation for issuer `id1`.
+//   2. The server verifies the CRL state matches the desired current state, and
+//      responds with the `ClientHelloAck`. Only `id1` has a revocation, and the
+//      client has the latest DER bytes verified by hash.
+//
+// When the opening handshake identifies the client state differs from the
+// desired CRL state:
+//
+// ```text
+//                   ┌───────────────┐     ┌────────┐
+//                   │ Remote Config │     │ Client │
+//                   └───────┬───────┘     └────┬───┘
+//                           │                  │
+//                           │ 1. ClientHello   │
+//                           │     (CRLs: {})   │
+//                           │◄─────────────────┤
+//                           │                  │
+//                           │ 2. CrlPush       │
+//                           │   (CRLs: {id1})  │
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │                  │
+//                           │ 3. ClientRevocationState
+//                           │   (CRLs: {id1})  │
+//                           │◄─────────────────┤
+//                           │                  │
+//                           │ 4. ClientHelloAck│
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │       ...        │
+//                           │   (dispatch)     │
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │                  │
+// ```
+//
+// Where CRL state convergence is verified by:
+//
+//   1. The client advertises an empty CRL state in the opening `ClientHello`.
+//   2. The server identifies the client is out-of-sync with the desired state,
+//      and transmits a `CrlPush` containing the latest state.
+//   3. The client responds with the new applied state (positive confirmation).
+//   4. The server completes the handshake with a `ClientHelloAck`.
+//
+// Additionally a CRL state sync may occur at any time after the handshake has
+// completed:
+//
+// ```text
+//                   ┌───────────────┐     ┌────────┐
+//                   │ Remote Config │     │ Client │
+//                   └───────┬───────┘     └────┬───┘
+//                           │     (active)     │
+//                           |◄┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │       ...        │
+//                           │                  │
+//                           │ 1. CrlPush       │
+//                           │   (CRLs: {id2})  │
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │                  │
+//                           │ 2. ClientRevocationState
+//                           │(CRLs: {id1, id2})│
+//                           │◄─────────────────┤
+//                           │       ...        │
+//                           │   (dispatch)     │
+//                           ├┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈┈►│
+//                           │                  │
+// ```
+//
+// Where an update to the CRL state is pushed by the backend over an existing
+// connection:
+//
+//   1. The server transmits a new `CrlPush` containing an update to the
+//      revocation state.
+//   2. The client responds with the new applied state (positive confirmation).
+//
+// If at any time the client cannot apply the desired state, the client MUST
+// terminate the connection. The server MUST receive positive confirmation of
+// the desired client state before delivery can resume, else it MUST terminate
+// the connection.
+//
+
+syntax = "proto3";
+package rc.x509.protocol.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/DataDog/libdd-rc/ffi-hosts/go/rcproto/protocol;protocolv1";
+
+// Push a set of Certificate Revocation Lists (CRLs) to the client, to be merged
+// into the current client state.
+//
+// CRLs merge by inserting new CRLs or replacing existing issuer CRLs using the
+// acceptance criteria described below. It is not possible to remove a CRL
+// remotely.
+//
+//   * All intermediate and leaf certificates are checked against CRLs at
+//     payload signature verification time.
+//   * There is exactly zero or one CRL held by the client for each issuer ID.
+//   * CRL state is shared across connections and retained for the lifetime of
+//     the client instance.
+//   * CRL entries are respected during chain verification, only if the CRL
+//     issuer is authoritative over the certificates being verified.
+//   * "Expired" CRLs are a hard failure when verifying a payload signature
+//     (CRLs with a "nextUpdate" value less-than-or-equal-to the current client
+//     timestamp).
+//
+// For the client to accept a `CrlPush` at the time it is processed:
+//
+//   * The full chain to the issuer MUST be available locally to the client.
+//   * The client MUST be able to verify the CRL is signed by the issuer.
+//   * The issuer certificate MUST have the cRLSign key usage bit set.
+//   * The "thisUpdate" field of the CRL MUST be less than or equal to the
+//     current client timestamp, and if present, the "nextUpdate" field MUST be
+//     greater than the current local timestamp.
+//   * Newer CRLs can only replace an existing CRL for the same issuer ID, iff:
+//     * The new "thisUpdate" field is strictly greater than the existing CRL
+//       field value (monotonic updates).
+//     * OR: This new CRL is byte identical to the existing CRL (delivery
+//       idempotence).
+//
+// If any of the acceptance criteria are violated, the client discards the CRL,
+// raises a protocol error and refuses further communication on the connection.
+//
+// Further checks are performed during runtime signature verification of signed
+// payloads that may cause a CRL to be rejected after initial acceptance (e.g.
+// becoming expired w.r.t the "nextUpdate" value, or the CRL issuer being
+// revoked). In all cases, the client will raise a protocol error and refuse
+// further communication.
+message CrlPush {
+  // A CRL for a single issuer cert ID.
+  message Entry {
+    // The issuer cert ID of this CRL.
+    bytes issuer_cert_id = 1;
+
+    // The DER-encoded CRL.
+    //
+    // This CRL MUST be treated as an untrusted input until verified.
+    bytes crl_der = 2;
+  }
+
+  // An unordered map of issuer cert ID to CRL.
+  //
+  // This is logically a `map<IssuerCertId, CRL>`, modelled as a repeated field
+  // because protobuf does not permit `bytes` map keys.
+  //
+  // Each `issuer_cert_id` SHOULD appear at most once. If an `issuer_cert_id`
+  // appears more than once, last-write-wins semantics apply and the entry
+  // appearing last in this list is retained.
+  repeated Entry crl = 1;
+}
+
+// A description of the current client revocation state, transmitted to the
+// server to assert CRLs convergence before dispatch delivery.
+message ClientRevocationState {
+  message Entry {
+    // The issuer cert ID of this CRL.
+    bytes issuer_cert_id = 1;
+
+    // The SHA256 hash of these CRL DER bytes.
+    //
+    // This value SHOULD be used for equality checking of revocation state.
+    bytes der_hash_sha256 = 2;
+
+    // The thisUpdate field value for this CRL entry.
+    //
+    // This value SHOULD NOT be used for state equality checking - it is
+    // included for debugging use / human displayed errors only.
+    google.protobuf.Timestamp this_update = 3;
+  }
+
+  // An unordered map listing the full set of CRLs known to this client.
+  //
+  // This is logically a `map<IssuerCertId, CRL>`, modelled as a repeated field
+  // because protobuf does not permit `bytes` map keys.
+  //
+  // Each `issuer_cert_id` SHOULD appear at most once. If an `issuer_cert_id`
+  // appears more than once, last-write-wins semantics apply and the entry
+  // appearing last in this list is retained.
+  repeated Entry crl = 1;
+}

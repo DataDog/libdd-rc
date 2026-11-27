@@ -47,7 +47,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "rc.x509.protocol.v1.ClientHello.nonce",
         "rc.x509.protocol.v1.ClientHello.reconnection_data",
         "rc.x509.protocol.v1.ClientHelloAck.server_nonce",
+        "rc.x509.protocol.v1.ClientRevocationState.Entry.der_hash_sha256",
+        "rc.x509.protocol.v1.ClientRevocationState.Entry.issuer_cert_id",
         "rc.x509.protocol.v1.ConnectionId.uuid_v8",
+        "rc.x509.protocol.v1.CrlPush.Entry.crl_der",
+        "rc.x509.protocol.v1.CrlPush.Entry.issuer_cert_id",
         "rc.x509.protocol.v1.DispatchRequest.encoded_dispatch_request",
         "rc.x509.protocol.v1.SetReconnectionData.opaque",
         "rc.x509.signature.v1.DetachedSignature.cert_id",
@@ -71,10 +75,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // `google.protobuf.Timestamp` is mapped to `prost_types::Timestamp`, which
     // doesn't implement `Arbitrary`, so it needs a manual strategy too.
-    config.field_attribute(
+    for v in [
         "rc.x509.magic_tunnel.remote_config.v1.PingResponse.now",
-        proptest_generator("crate::arbitrary_timestamp()"),
-    );
+        "rc.x509.protocol.v1.ClientRevocationState.Entry.this_update",
+    ] {
+        config.field_attribute(v, proptest_generator("crate::arbitrary_timestamp()"));
+    }
 
     // Likewise `google.protobuf.Duration`.
     config.field_attribute(
