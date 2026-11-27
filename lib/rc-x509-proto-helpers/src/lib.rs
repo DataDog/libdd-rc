@@ -15,5 +15,7 @@
 #![doc = include_str!("../README.md")]
 
 mod cert_fuse_filter;
+mod connection_id;
 
 pub use cert_fuse_filter::*;
+pub use connection_id::*;

@@ -22,6 +22,8 @@ repository = "https://github.com/DataDog/libdd-rc"
 
 [dependencies]
 rc-crypto.workspace = true
+rc-x509-proto.workspace = true
+thiserror = "2.0.18"
 twox-hash = { version = "2.1.5", default-features = false, features = ["xxhash3_64"] }
 xorf = { version = "0.13.0", default-features = false, features = ["binary-fuse"] }
 

@@ -34,6 +34,7 @@ use rc_x509_proto::{
     magic_tunnel::v1::{MagicTunnelRequest, MagicTunnelResponse, magic_tunnel_response},
     protocol::v1,
 };
+use rc_x509_proto_helpers::connection_id_to_proto;
 use rc_x509_test_helpers::test_issuer::{Identity, TestChain};
 use rc_x509_trust::cert::UntrustedCertBytes;
 use tokio::{sync::mpsc, time::timeout};
@@ -199,7 +200,7 @@ impl TestConn {
         }))
         .await;
 
-        self.connection_id = Some(conn_id_to_proto(connection_id.clone()));
+        self.connection_id = Some(connection_id_to_proto(&connection_id));
 
         connection_id
     }
@@ -399,12 +400,5 @@ impl TestDispatch {
             )),
         }))
         .await
-    }
-}
-
-/// Convert `c` into its protocol wire representation.
-pub fn conn_id_to_proto(c: ConnectionId) -> v1::ConnectionId {
-    v1::ConnectionId {
-        uuid_v8: Bytes::copy_from_slice(c.as_bytes()),
     }
 }
