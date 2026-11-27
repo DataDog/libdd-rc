@@ -60,7 +60,7 @@ pub trait AttestationVerifier: std::fmt::Debug + Send + Sync + ProdSealed {
     ///
     /// Returns [`None`] if the filter cannot be constructed, or if this
     /// verifier holds no certificate cache.
-    fn cert_cache_filter(&self) -> Option<CertFuseFilter>;
+    fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>>;
 }
 
 impl<T> AttestationVerifier for Arc<T>
@@ -84,7 +84,7 @@ where
         T::add(self, certs)
     }
 
-    fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+    fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         T::cert_cache_filter(self)
     }
 }
@@ -119,7 +119,7 @@ where
         TrustStore::add(self, certs);
     }
 
-    fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+    fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         TrustStore::cert_cache_filter(self)
     }
 }

@@ -187,6 +187,7 @@ mod tests {
                 AppInfo::new("bananas", "1.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
+                DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
             )
         };
 

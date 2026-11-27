@@ -111,7 +111,7 @@ where
     /// held in the certificate cache.
     ///
     /// Returns [`None`] if the filter cannot be constructed.
-    pub fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+    pub fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         self.cache.fingerprint()
     }
 
