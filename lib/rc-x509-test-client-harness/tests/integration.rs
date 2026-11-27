@@ -18,7 +18,7 @@
 
 mod dispatch;
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use assert_matches::assert_matches;
 use rc_crypto::connection_id::{ConnectionId, IdNonce, UntrustedConnectionId};
@@ -330,7 +330,12 @@ async fn test_hello_cert_cache_filter() {
 
     // The size of the filter is a function of the number of cached
     // certificates (none).
-    assert_eq!(v1::CertFuseFilter::from(filter).fingerprints.len(), 12);
+    assert_eq!(
+        v1::CertFuseFilter::from(Arc::unwrap_or_clone(filter))
+            .fingerprints
+            .len(),
+        12
+    );
 
     // Push the chain to the client over this connection (handshake is
     // incomplete!)
@@ -357,7 +362,12 @@ async fn test_hello_cert_cache_filter() {
 
     // The size of the filter is a function of the number of cached
     // certificates (the intermediates and leaf).
-    assert_eq!(v1::CertFuseFilter::from(filter).fingerprints.len(), 24);
+    assert_eq!(
+        v1::CertFuseFilter::from(Arc::unwrap_or_clone(filter))
+            .fingerprints
+            .len(),
+        24
+    );
 
     // (note: handshake still incomplete)
 

@@ -12,7 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{collections::VecDeque, sync::Mutex};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+};
 
 use rc_crypto::certificate::id::CertId;
 use rc_x509_proto_helpers::CertFuseFilter;
@@ -61,7 +64,7 @@ impl AttestationVerifier for MockVerifier {
         // It does nothing!
     }
 
-    fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+    fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         // There is no certificate cache.
         None
     }

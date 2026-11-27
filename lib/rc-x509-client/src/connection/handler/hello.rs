@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::Arc;
+
 use rc_crypto::connection_id::IdNonce;
 use rc_x509_proto_helpers::CertFuseFilter;
 use tokio_util::bytes::Bytes;
@@ -21,7 +23,7 @@ use crate::{app_info::AppInfo, codec::ClientToServer, instance_state::InstanceSt
 pub(super) fn build_hello(
     app_info: &AppInfo,
     instance_state: &InstanceState,
-    cert_cache_filter: Option<CertFuseFilter>,
+    cert_cache_filter: Option<Arc<CertFuseFilter>>,
 ) -> (IdNonce, ClientToServer) {
     let nonce = IdNonce::default();
     let client_nonce = Bytes::copy_from_slice(nonce.as_bytes());
