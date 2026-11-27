@@ -270,6 +270,7 @@ mod tests {
                 version_info,
                 app_name,
                 app_version,
+                cert_cache_filter,
             }) => {
                 assert_eq!(graceful.as_raw(), 0);
                 assert_eq!(ungraceful.as_raw(), 0);
@@ -279,6 +280,9 @@ mod tests {
                 assert_eq!(app_name.to_string(), "bananas");
                 assert_eq!(app_version.to_string(), "opaque 1.0.0");
                 assert_eq!(client_nonce.len(), 16); // 128 bits of randomness.
+
+                // The mock verifier holds no certificate cache.
+                assert!(cert_cache_filter.is_none());
 
                 client_nonce
             }
