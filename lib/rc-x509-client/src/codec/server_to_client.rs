@@ -25,6 +25,14 @@ use tokio_util::bytes::Bytes;
 
 use crate::{Payload, connection::ReconnectionData, host_runtime::CorrelationId};
 
+const MIB: usize = 1024 * 1024;
+
+/// The maximum permissible serialised message size in bytes.
+///
+/// This is intended as a fail-safe limit that the protocol should never be
+/// anywhere near hitting.
+pub const MAX_MESSAGE_BYTES: usize = 50 * MIB;
+
 /// Errors deserialising incoming messages from the RC delivery backend.
 ///
 /// These are wire-level failures only - any error in the interpretation of a
@@ -43,6 +51,10 @@ pub enum DecodingError {
     /// unaware of a newer message type).
     #[error("no message")]
     NoMessage,
+
+    /// The serialised message exceeds [`MAX_MESSAGE_BYTES`].
+    #[error("message size is {0} bytes, max accepted is {MAX_MESSAGE_BYTES}")]
+    SizeLimit(usize),
     //
     // Only wire deserialisation errors belong here. Converting from a bytes
     // into an application type should happen in the application.
@@ -126,6 +138,11 @@ impl TryFrom<&[u8]> for ServerToClient {
     type Error = DecodingError;
 
     fn try_from(value: &[u8]) -> Result<Self, Self::Error> {
+        // Refuse excessively large payloads.
+        if value.len() > MAX_MESSAGE_BYTES {
+            return Err(DecodingError::SizeLimit(value.len()));
+        }
+
         let got: v1::ServerToClient = decode::<_>(value)?;
 
         // Construct the application type from this wire type.
@@ -255,6 +272,20 @@ pub(crate) mod tests {
     fn test_no_message() {
         let got = round_trip(&v1::ServerToClient { message: None });
         assert_matches!(got, Err(DecodingError::NoMessage));
+    }
+
+    /// Ensure the max payload size is enforced.
+    #[test]
+    fn test_size_bounds() {
+        // A payload at the limit passes the size check (and then fails to
+        // decode, as it is not a valid message).
+        let got = ServerToClient::try_from(b"!".repeat(MAX_MESSAGE_BYTES).as_slice());
+        assert_matches!(got, Err(DecodingError::Wire(_)));
+
+        let got = ServerToClient::try_from(b"!".repeat(MAX_MESSAGE_BYTES + 1).as_slice());
+        assert_matches!(got, Err(DecodingError::SizeLimit(v)) => {
+            assert_eq!(v, MAX_MESSAGE_BYTES + 1);
+        });
     }
 
     /// Generate a [`ServerToClient`] messages that should successfully encode &
