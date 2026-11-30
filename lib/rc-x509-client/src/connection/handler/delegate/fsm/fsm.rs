@@ -118,7 +118,17 @@ where
         V: AttestationVerifier,
         Self: ServerMessageDelegate<IO, V>,
         State<V>: From<Self>,
+        S: 'static,
     {
+        // As an extra safety net, ensure the FSM never tries to process certs
+        // using this method when in the "active" state which has to account for
+        // deferred verifications.
+        debug_assert_ne!(
+            std::any::TypeId::of::<S>(),
+            std::any::TypeId::of::<crate::connection::handler::delegate::fsm::Active>(),
+            "cert push processing ignores deferred verifications"
+        );
+
         let certs = certs
             .into_iter()
             .map(UntrustedCertBytes::parse)
