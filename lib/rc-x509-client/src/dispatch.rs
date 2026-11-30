@@ -83,7 +83,8 @@ pub enum DispatchError {
     #[error("no handler registered for the dispatched payload type")]
     NoDispatchHandler,
 
-    /// The dispatch handler delivery queue is full.
+    /// The host application has indicated that the dispatch handler delivery
+    /// queue in the host application is full.
     ///
     /// This occurs when the dispatch handler is not consuming messages fast
     /// enough to keep up with the rate of new requests arriving. The message
@@ -122,6 +123,14 @@ pub enum DispatchError {
     /// execution duration.
     #[error("dispatch handler exceeded the maximum execution duration")]
     HandlerExecTimeout,
+
+    /// The maximum number of dispatch requests awaiting deferred payload
+    /// verification (pending resolution of a missing certificate) has been
+    /// reached.
+    ///
+    /// The message will not be delivered.
+    #[error("deferred payload verification limit reached")]
+    DeferredLimitReached,
 }
 
 impl From<DispatchError> for v1::dispatch_response::DispatchError {
@@ -135,6 +144,7 @@ impl From<DispatchError> for v1::dispatch_response::DispatchError {
             DispatchError::ReplyDeserialisation(_) => Self::ReplyDeserialisation,
             DispatchError::UnknownHostDispatchError => Self::ClientReturnedUnknown,
             DispatchError::HandlerExecTimeout => Self::HandlerExecTimeout,
+            DispatchError::DeferredLimitReached => Self::DeferredLimitReached,
         }
     }
 }
@@ -333,6 +343,9 @@ mod tests {
                 }
                 v1::dispatch_response::DispatchError::HandlerExecTimeout => {
                     Self::HandlerExecTimeout
+                }
+                v1::dispatch_response::DispatchError::DeferredLimitReached => {
+                    Self::DeferredLimitReached
                 }
             }
         }

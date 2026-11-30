@@ -63,6 +63,11 @@ const (
 	DispatchResponse_DISPATCH_ERROR_REPLY_DESERIALISATION DispatchResponse_DispatchError = 7
 	// The dispatch handler exceeded the allowed maximum execution duration.
 	DispatchResponse_DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT DispatchResponse_DispatchError = 8
+	// The client library has reached the maximum number of dispatch requests
+	// with deferred payload verification (pending resolution of a missing
+	// certificate) and cannot accept any more. The message will not be
+	// delivered.
+	DispatchResponse_DISPATCH_ERROR_DEFERRED_LIMIT_REACHED DispatchResponse_DispatchError = 9
 )
 
 // Enum value maps for DispatchResponse_DispatchError.
@@ -77,6 +82,7 @@ var (
 		6: "DISPATCH_ERROR_CLOSED",
 		7: "DISPATCH_ERROR_REPLY_DESERIALISATION",
 		8: "DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT",
+		9: "DISPATCH_ERROR_DEFERRED_LIMIT_REACHED",
 	}
 	DispatchResponse_DispatchError_value = map[string]int32{
 		"DISPATCH_ERROR_UNSPECIFIED":             0,
@@ -88,6 +94,7 @@ var (
 		"DISPATCH_ERROR_CLOSED":                  6,
 		"DISPATCH_ERROR_REPLY_DESERIALISATION":   7,
 		"DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT":    8,
+		"DISPATCH_ERROR_DEFERRED_LIMIT_REACHED":  9,
 	}
 )
 
@@ -436,11 +443,11 @@ const file_rc_x509_protocol_v1_dispatch_proto_rawDesc = "" +
 	"\x0fDispatchRequest\x12%\n" +
 	"\x0ecorrelation_id\x18\x01 \x01(\x04R\rcorrelationId\x12E\n" +
 	"\tsignature\x18\x02 \x01(\v2'.rc.x509.signature.v1.DetachedSignatureR\tsignature\x128\n" +
-	"\x18encoded_dispatch_request\x18\x03 \x01(\fR\x16encodedDispatchRequest\"\xc1\x04\n" +
+	"\x18encoded_dispatch_request\x18\x03 \x01(\fR\x16encodedDispatchRequest\"\xec\x04\n" +
 	"\x10DispatchResponse\x12%\n" +
 	"\x0ecorrelation_id\x18\x01 \x01(\x04R\rcorrelationId\x12K\n" +
 	"\x05error\x18\x02 \x01(\x0e23.rc.x509.protocol.v1.DispatchResponse.DispatchErrorH\x00R\x05error\x12H\n" +
-	"\apayload\x18\x03 \x01(\v2,.rc.x509.protocol.v1.DispatchResponsePayloadH\x00R\apayload\"\xe4\x02\n" +
+	"\apayload\x18\x03 \x01(\v2,.rc.x509.protocol.v1.DispatchResponsePayloadH\x00R\apayload\"\x8f\x03\n" +
 	"\rDispatchError\x12\x1e\n" +
 	"\x1aDISPATCH_ERROR_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eDISPATCH_ERROR_UNKNOWN_PAYLOAD\x10\x01\x12&\n" +
@@ -450,7 +457,8 @@ const file_rc_x509_protocol_v1_dispatch_proto_rawDesc = "" +
 	"\"DISPATCH_ERROR_DISPATCH_QUEUE_FULL\x10\x05\x12\x19\n" +
 	"\x15DISPATCH_ERROR_CLOSED\x10\x06\x12(\n" +
 	"$DISPATCH_ERROR_REPLY_DESERIALISATION\x10\a\x12'\n" +
-	"#DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT\x10\bB\b\n" +
+	"#DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT\x10\b\x12)\n" +
+	"%DISPATCH_ERROR_DEFERRED_LIMIT_REACHED\x10\tB\b\n" +
 	"\x06result\"\xbd\x01\n" +
 	"\x16DispatchRequestPayload\x12F\n" +
 	"\rconnection_id\x18\x01 \x01(\v2!.rc.x509.protocol.v1.ConnectionIdR\fconnectionId\x12P\n" +
