@@ -16,12 +16,13 @@ use rc_crypto::certificate::Certificate;
 use rustls_pki_types::{CertificateDer, SignatureVerificationAlgorithm, UnixTime};
 use thiserror::Error;
 use tracing::debug;
-use valuable::Valuable;
 use webpki::{
     ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage, anchor_from_trusted_cert, aws_lc_rs,
 };
 
-use crate::{cert::UntrustedCert, chain::UntrustedChain, endpoint_hostname::EndpointHostname};
+use crate::{
+    AsLogValue, cert::UntrustedCert, chain::UntrustedChain, endpoint_hostname::EndpointHostname,
+};
 
 /// Signature algorithms that are accepted when validating the signatures within
 /// a certificate.
@@ -76,13 +77,40 @@ impl ExtendedKeyUsageValidator for EKUPolicy {
     }
 }
 
+/// A single, fixed [`webpki::Error`] value used for every generated
+/// [`ChainVerifyError`] variant that carries one.
+///
+/// [`webpki::Error`] does not implement `Arbitrary`, and the specific error is
+/// unimportant for generated values - it is nonsensical for most of the
+/// variants it is attached to, and only ever rendered as a string.
+#[cfg(feature = "arbitrary")]
+pub(crate) const ARBITRARY_WEBPKI_ERROR: webpki::Error = webpki::Error::BadDer;
+
+/// As [`ARBITRARY_WEBPKI_ERROR`], but for the [`KeyUsage`] carried by
+/// [`ChainVerifyError::RequiredEKU`].
+#[cfg(feature = "arbitrary")]
+pub(crate) const ARBITRARY_KEY_USAGE: KeyUsage = KeyUsage::required(EKU_CODE_SIGNING_BYTES);
+
+/// A value generator for the [`UnixTime`] fields of [`ChainVerifyError`], which
+/// does not itself implement `Arbitrary`.
+#[cfg(feature = "arbitrary")]
+pub(crate) fn arbitrary_unix_time() -> impl proptest::strategy::Strategy<Value = UnixTime> {
+    use proptest::prelude::*;
+
+    any::<u64>().prop_map(|v| UnixTime::since_unix_epoch(std::time::Duration::from_secs(v)))
+}
+
 /// Failures to verify a certificate chain.
-#[derive(Debug, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[cfg_attr(feature = "arbitrary", derive(proptest_derive::Arbitrary))]
 pub enum ChainVerifyError {
     /// The certificate is malformed in some way; the error within describes
     /// precisely the cause.
     #[error("a certificate is malformed: {0}")]
-    CertMalformed(webpki::Error),
+    CertMalformed(
+        #[cfg_attr(feature = "arbitrary", proptest(value = "ARBITRARY_WEBPKI_ERROR"))]
+        webpki::Error,
+    ),
 
     /// A certificate in the chain carries a signature that does not verify
     /// under the public key of the certificate that claims to have issued it.
@@ -101,12 +129,18 @@ pub enum ChainVerifyError {
     /// The CRL is malformed in some way; the error within describes precisely
     /// the cause.
     #[error("the CRL is malformed: {0}")]
-    CrlMalformed(webpki::Error),
+    CrlMalformed(
+        #[cfg_attr(feature = "arbitrary", proptest(value = "ARBITRARY_WEBPKI_ERROR"))]
+        webpki::Error,
+    ),
 
     /// Verifying the chain hit an internal limit designed to mitigate malicious
     /// chains; this chain may or may not be valid.
     #[error("verifying the chain hit an internal limit: {0}")]
-    ChainWalkLimits(webpki::Error),
+    ChainWalkLimits(
+        #[cfg_attr(feature = "arbitrary", proptest(value = "ARBITRARY_WEBPKI_ERROR"))]
+        webpki::Error,
+    ),
 
     /// The signer certificate is also a CA, which is not an allowed chain
     /// configuration - only leaf certificates may sign payloads.
@@ -127,7 +161,11 @@ pub enum ChainVerifyError {
         .not_after.as_secs(),
     )]
     CertExpired {
+        /// The current local clock.
+        #[cfg_attr(feature = "arbitrary", proptest(strategy = "arbitrary_unix_time()"))]
         current: UnixTime,
+        /// The certificate notAfter.
+        #[cfg_attr(feature = "arbitrary", proptest(strategy = "arbitrary_unix_time()"))]
         not_after: UnixTime,
     },
 
@@ -139,7 +177,11 @@ pub enum ChainVerifyError {
         .not_before.as_secs(),
     )]
     CertFutureValidity {
+        /// The current local clock.
+        #[cfg_attr(feature = "arbitrary", proptest(strategy = "arbitrary_unix_time()"))]
         current: UnixTime,
+        /// The certificate notBefore.
+        #[cfg_attr(feature = "arbitrary", proptest(strategy = "arbitrary_unix_time()"))]
         not_before: UnixTime,
     },
 
@@ -157,7 +199,11 @@ pub enum ChainVerifyError {
         .next_update.as_secs(),
     )]
     CrlExpired {
+        /// The current local clock.
+        #[cfg_attr(feature = "arbitrary", proptest(strategy = "arbitrary_unix_time()"))]
         current: UnixTime,
+        /// The CRL nextUpdate.
+        #[cfg_attr(feature = "arbitrary", proptest(strategy = "arbitrary_unix_time()"))]
         next_update: UnixTime,
     },
 
@@ -167,7 +213,12 @@ pub enum ChainVerifyError {
     ///
     /// This is a chain configuration, or [`EndpointHostname`] issue.
     #[error("DNS entry for '{expected}' not found in signer certificate SANs ({cert:?})")]
-    LeafNameMismatch { expected: String, cert: Vec<String> },
+    LeafNameMismatch {
+        /// The hostname the signer certificate was required to carry.
+        expected: String,
+        /// The names presented by the signer certificate.
+        cert: Vec<String>,
+    },
 
     /// The chain contains an issuer certificate with a `nameConstraint` that is
     /// violated by a certificate that appears after it in the chain.
@@ -188,7 +239,10 @@ pub enum ChainVerifyError {
     /// This is a chain configuration issue.
     #[error("required cert EKU was not found (want oids={:?}, got oids={:?}))", .required, .found)]
     RequiredEKU {
+        /// The EKU the client requires.
+        #[cfg_attr(feature = "arbitrary", proptest(value = "ARBITRARY_KEY_USAGE"))]
         required: KeyUsage,
+        /// The EKUs found on the certificate, as OID arcs.
         found: Vec<Vec<usize>>,
     },
 
@@ -214,12 +268,18 @@ pub enum ChainVerifyError {
 
     /// An input is unsupported - the captured error contains more details.
     #[error("unsupported: {0}")]
-    Unsupported(webpki::Error),
+    Unsupported(
+        #[cfg_attr(feature = "arbitrary", proptest(value = "ARBITRARY_WEBPKI_ERROR"))]
+        webpki::Error,
+    ),
 
     /// A catch-all for unknown errors that may be returned by the webpki crate
     /// in the future.
     #[error("unknown error: {0}")]
-    Unknown(webpki::Error),
+    Unknown(
+        #[cfg_attr(feature = "arbitrary", proptest(value = "ARBITRARY_WEBPKI_ERROR"))]
+        webpki::Error,
+    ),
 }
 
 impl From<webpki::Error> for ChainVerifyError {
@@ -340,7 +400,7 @@ impl From<webpki::Error> for ChainVerifyError {
 ///     https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.10
 pub(crate) fn verify_chain<'a>(
     cert: &'a UntrustedCert,
-    chain: UntrustedChain,
+    chain: &UntrustedChain,
     eku_policy: EKUPolicy,
     dns_name: &EndpointHostname,
 ) -> Result<&'a Certificate, ChainVerifyError> {
@@ -372,9 +432,9 @@ pub(crate) fn verify_chain<'a>(
     ee.verify_is_valid_for_subject_name(dns_name.as_server_name())?;
 
     debug!(
-        root = chain.root().as_value(),
-        leaf = cert.as_value(),
-        intermediates = chain.as_value(),
+        root = chain.root().as_log_value(),
+        leaf = cert.as_log_value(),
+        intermediates = chain.as_log_value(),
         "accepted certificate as valid"
     );
 
@@ -387,16 +447,17 @@ mod tests {
     use proptest::prelude::*;
     use rcgen::ExtendedKeyUsagePurpose;
 
+    use rc_x509_test_helpers::test_issuer::{
+        CertBuilder, ChainEKUConfig, LEAF_ENDPOINT_HOSTNAME, LeafSanScenario,
+        NameConstraintScenario, SetEKUs, SetNameConstraints, TestCA, TestChain, ValidChain,
+        arbitrary_chain, arbitrary_eku_apply_to, arbitrary_leaf_san_scenario,
+        arbitrary_name_constraint_scenario,
+    };
+
     use crate::{
         chain::{
             ChainBuildError, MAX_INTERMEDIATES, build_unverified_chain_for,
             tests::{ChainError, InvalidChain, arbitrary_invalid_chain},
-        },
-        test_issuer::{
-            CertBuilder, ChainEKUConfig, LEAF_ENDPOINT_HOSTNAME, LeafSanScenario,
-            NameConstraintScenario, SetEKUs, SetNameConstraints, TestCA, TestChain, ValidChain,
-            arbitrary_chain, arbitrary_eku_apply_to, arbitrary_leaf_san_scenario,
-            arbitrary_name_constraint_scenario,
         },
         trust_store::{CertCache, MemoryCertCache, RootSet, tests::arbitrary_ordered_root_set},
     };
@@ -518,7 +579,7 @@ mod tests {
 
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
         let leaf = UntrustedCert::from(input.leaf.cert().clone());
-        let got = verify_chain(&leaf, chain, EKUPolicy::RequireCodeSigning, &dns_name)
+        let got = verify_chain(&leaf, &chain, EKUPolicy::RequireCodeSigning, &dns_name)
             .expect("successfully validated chain");
 
         assert_eq!(got.fingerprint(), input.leaf.cert().fingerprint());
@@ -567,7 +628,7 @@ mod tests {
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
         let result = verify_chain(
             &untrusted_leaf,
-            candidate_chain,
+            &candidate_chain,
             EKUPolicy::RequireCodeSigning,
             &dns_name,
         );
@@ -673,7 +734,7 @@ mod tests {
         let dns_name = EndpointHostname::try_from(connected_endpoint.to_owned()).unwrap();
         let result = verify_chain(
             &leaf,
-            candidate_chain,
+            &candidate_chain,
             EKUPolicy::RequireCodeSigning,
             &dns_name,
         );
@@ -734,7 +795,7 @@ mod tests {
         // Every mutation renders the chain invalid, so verification MUST
         // reject it, for the reason the mutation was designed to provoke.
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
-        let err = verify_chain(&leaf, chain, EKUPolicy::RequireCodeSigning, &dns_name)
+        let err = verify_chain(&leaf, &chain, EKUPolicy::RequireCodeSigning, &dns_name)
             .expect_err("invalid chain must be rejected");
 
         input.assert_err(ChainError::Verify(err));
@@ -767,7 +828,7 @@ mod tests {
         // Every certificate in the chain is valid, and the chain is within the
         // depth limit, so it MUST be accepted.
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
-        verify_chain(&leaf, chain, EKUPolicy::RequireCodeSigning, &dns_name)
+        verify_chain(&leaf, &chain, EKUPolicy::RequireCodeSigning, &dns_name)
             .expect("a chain within the path depth limit must be accepted");
     }
 }

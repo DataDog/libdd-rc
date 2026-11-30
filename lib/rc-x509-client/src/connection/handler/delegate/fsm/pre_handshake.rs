@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     app_info::AppInfo,
-    codec::{ClientToServer, ProtocolError, ServerToClient},
+    codec::{ClientToServer, DispatchViolation, HandshakeViolation, ProtocolError, ServerToClient},
     connection::{
         AttestationVerifier,
         handler::{
@@ -93,7 +93,9 @@ where
                 State::PreHandshake(self)
             }
 
-            ServerToClient::CertificatePush(certs) => self.handle_cert_push(reply, certs).await,
+            ServerToClient::CertificatePush(certs) => {
+                self.handle_cert_push_ignore_deferred(reply, certs).await
+            }
 
             ServerToClient::SetReconnectionData(..) => {
                 // TODO: implement.
@@ -106,7 +108,7 @@ where
                 self.protocol_error(
                     PreHandshake::IS_HANDSHAKE_COMPLETE,
                     reply,
-                    ProtocolError::HandshakeAckBeforeHello,
+                    ProtocolError::Handshake(HandshakeViolation::AckBeforeHello),
                 )
                 .await
             }
@@ -117,7 +119,7 @@ where
                 self.protocol_error(
                     PreHandshake::IS_HANDSHAKE_COMPLETE,
                     reply,
-                    ProtocolError::DispatchBeforeHandshake(correlation_id),
+                    ProtocolError::Dispatch(correlation_id, DispatchViolation::BeforeHandshake),
                 )
                 .await
             }

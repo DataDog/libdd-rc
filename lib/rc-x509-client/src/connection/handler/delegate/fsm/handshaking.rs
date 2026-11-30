@@ -18,7 +18,7 @@ use rc_crypto::connection_id::{ConnectionId, ConnectionIdInvalid, IdNonce, Untru
 use tracing::{debug, error};
 
 use crate::{
-    codec::{ClientToServer, ProtocolError, ServerToClient},
+    codec::{ClientToServer, DispatchViolation, HandshakeViolation, ProtocolError, ServerToClient},
     connection::{
         AttestationVerifier,
         handler::{
@@ -57,7 +57,9 @@ where
                 State::Handshaking(self)
             }
 
-            ServerToClient::CertificatePush(certs) => self.handle_cert_push(reply, certs).await,
+            ServerToClient::CertificatePush(certs) => {
+                self.handle_cert_push_ignore_deferred(reply, certs).await
+            }
 
             ServerToClient::SetReconnectionData(..) => {
                 // TODO: implement.
@@ -88,7 +90,7 @@ where
                             .protocol_error(
                                 Handshaking::IS_HANDSHAKE_COMPLETE,
                                 reply,
-                                ProtocolError::HandshakeConnectionIdRejected,
+                                ProtocolError::Handshake(HandshakeViolation::ConnectionIdRejected),
                             )
                             .await;
                     }
@@ -96,7 +98,7 @@ where
 
                 debug!(%connection_id, "connection handshake complete");
 
-                State::Active(self.into_state(Active(connection_id)))
+                State::Active(self.into_state(Active::new(connection_id)))
             }
 
             // The connection ID must have been established before a dispatch
@@ -105,7 +107,7 @@ where
                 self.protocol_error(
                     Handshaking::IS_HANDSHAKE_COMPLETE,
                     reply,
-                    ProtocolError::DispatchBeforeHandshake(correlation_id),
+                    ProtocolError::Dispatch(correlation_id, DispatchViolation::BeforeHandshake),
                 )
                 .await
             }

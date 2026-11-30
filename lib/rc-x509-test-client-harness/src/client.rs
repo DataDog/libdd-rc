@@ -12,19 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::{ops::Deref, time::Duration};
+use std::{iter, ops::Deref, time::Duration};
 
 use assert_matches::assert_matches;
-use rc_crypto::connection_id::{ConnectionId, IdNonce, UntrustedConnectionId};
+use rc_crypto::{
+    certificate::Certificate,
+    connection_id::{ConnectionId, IdNonce, UntrustedConnectionId},
+};
 use rc_x509_client::{
-    AbortOnDrop, AppInfo, EndpointHostname, Payload, ShutdownCtl, ShutdownSignal,
+    AbortOnDrop, EndpointHostname, Payload, ShutdownCtl,
     codec::{ClientToServer, DecodingError, DetachedSignature, ServerToClient},
     connection::{ConnectionEvent, ConnectionUpdate},
     dispatch::{
         Dispatch, DispatchError, DispatchResponder, DispatchResult, DispatchStream,
         new_dispatcher_interconnect,
     },
-    entrypoint::{LibraryEntrypoint, Main},
     host_runtime::CorrelationId,
 };
 use rc_x509_proto::{
@@ -32,11 +34,16 @@ use rc_x509_proto::{
     magic_tunnel::v1::{MagicTunnelRequest, MagicTunnelResponse, magic_tunnel_response},
     protocol::v1,
 };
+use rc_x509_test_helpers::test_issuer::{Identity, TestChain};
+use rc_x509_trust::cert::UntrustedCertBytes;
 use tokio::{sync::mpsc, time::timeout};
-use tokio_stream::{StreamExt, wrappers::ReceiverStream};
+use tokio_stream::StreamExt;
 use tokio_util::bytes::Bytes;
 
-use crate::io::{MockIO, MockIOServer, new_io_pair};
+use crate::{
+    TestClientBuilder,
+    io::{MockIO, MockIOServer, new_io_pair},
+};
 
 /// A running instance of the client library, driven over a mocked transport.
 #[derive(Debug)]
@@ -47,22 +54,22 @@ pub struct TestClient {
     event_tx: mpsc::Sender<ConnectionUpdate<MockIO>>,
 }
 
+impl Default for TestClient {
+    fn default() -> Self {
+        TestClientBuilder::default().build()
+    }
+}
+
 impl TestClient {
-    /// Construct a new test client.
-    pub fn new() -> Self {
-        let (signal, stop) = ShutdownSignal::new();
-
-        let client = Main::new(AppInfo::new("test", "0.0.0"));
-
-        let (event_tx, event_rx) = mpsc::channel(1);
-        let handle = AbortOnDrop::from(tokio::spawn(
-            client.entrypoint(signal, ReceiverStream::from(event_rx)),
-        ));
-
+    /// See the [`TestClientBuilder`].
+    pub(crate) fn new(
+        handle: AbortOnDrop<()>,
+        stop: ShutdownCtl,
+        event_tx: mpsc::Sender<ConnectionUpdate<MockIO>>,
+    ) -> Self {
         Self {
             handle,
             stop,
-
             event_tx,
         }
     }
@@ -86,7 +93,8 @@ impl TestClient {
             .send(ConnectionUpdate::new(ConnectionEvent::Connected(
                 io,
                 dispatch_publisher,
-                EndpointHostname::try_from("config.itsallbroken.com".to_string()).unwrap(),
+                // Matches the leaf SAN issued by the test chain builders.
+                EndpointHostname::try_from("leaf.itsallbroken.com".to_string()).unwrap(),
             )))
             .await
             .expect("notify: connection connected");
@@ -110,12 +118,6 @@ impl TestClient {
     }
 }
 
-impl Default for TestClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// A connection to the client library.
 #[derive(Debug)]
 pub struct TestConn {
@@ -129,6 +131,20 @@ impl TestConn {
     /// Push `v` to the client over the mocked transport.
     pub async fn send(&mut self, v: Result<ServerToClient, DecodingError>) {
         self.io.send(v).await.expect("failed to send to client")
+    }
+
+    /// Push `certs` to the client's certificate cache, as the server would.
+    ///
+    /// Certificates are pushed as-is; the client is responsible for parsing
+    /// and (eventually) validating them.
+    pub async fn push_certs<'a>(&mut self, certs: impl IntoIterator<Item = &'a Certificate>) {
+        self.send(Ok(ServerToClient::CertificatePush(
+            certs
+                .into_iter()
+                .map(|c| UntrustedCertBytes::new(c.as_der()))
+                .collect(),
+        )))
+        .await
     }
 
     /// Wait for the client to send a [`ClientToServer`].
@@ -171,23 +187,37 @@ impl TestConn {
         connection_id
     }
 
-    /// Simulate the server sending a dispatch request for `uri` with
-    /// `request`, correlated by `correlation_id`.
+    /// Push the certificates in a [`TestChain`] to the client.
+    pub async fn push_chain(&mut self, chain: &TestChain) {
+        self.send(Ok(ServerToClient::CertificatePush(
+            chain
+                .intermediates
+                .iter()
+                .chain(iter::once(&chain.leaf))
+                .map(|v| UntrustedCertBytes::new(v.cert().as_der()))
+                .collect(),
+        )))
+        .await
+    }
+
+    /// Construct a valid [`ServerToClient::Dispatch`] request for `uri` with
+    /// `request`, correlated by `correlation_id` and signed by `signer`.
     ///
     /// The connection handshake must have been performed first.
-    pub async fn dispatch_magic_tunnel(
-        &mut self,
+    pub fn new_magic_tunnel_dispatch(
+        &self,
         correlation_id: CorrelationId,
+        signer: &Identity,
         uri: &str,
         request: Bytes,
-    ) {
+    ) -> ServerToClient {
         let connection_id = self
             .connection_id
             .clone()
             .expect("handshake must be performed before dispatching");
 
         let payload = Payload::from(encode(&v1::DispatchRequestPayload {
-            connection_id: Some(connection_id),
+            connection_id: Some(connection_id.clone()),
             payload: Some(v1::dispatch_request_payload::Payload::MagicTunnel(
                 MagicTunnelRequest {
                     uri: uri.to_string(),
@@ -195,16 +225,19 @@ impl TestConn {
                 },
             )),
         }));
+        let signature = signer.sign(payload.as_bytes());
 
-        self.send(Ok(ServerToClient::Dispatch {
+        ServerToClient::Dispatch {
+            connection_id: connection_id.uuid_v8.clone(),
             correlation_id,
             payload,
             detached_signature: Some(DetachedSignature {
-                cert_id: Bytes::from_static(&[42_u8; 16]),
-                signature: vec![0, 0, 0, 0].into(),
+                cert_id: Bytes::copy_from_slice(
+                    signer.cert().cert_id().as_dangerous_comparable().as_bytes(),
+                ),
+                signature: Bytes::copy_from_slice(signature.as_ref()),
             }),
-        }))
-        .await;
+        }
     }
 
     /// Wait for the client to route a dispatch request to the application.
@@ -218,6 +251,16 @@ impl TestConn {
             dispatch,
             responder: self.dispatch_response.clone(),
         }
+    }
+
+    /// Send a PING to the client and assert it is not answered (the client is
+    /// refusing to process further requests; i.e. it has emitted a protocol
+    /// error).
+    pub async fn assert_refuses_messages(&mut self) {
+        self.send(Ok(ServerToClient::Ping)).await;
+        tokio::time::timeout(Duration::from_millis(50), self.recv())
+            .await
+            .expect_err("must timeout - client should ignore messages after protocol error");
     }
 
     /// Close this connection.

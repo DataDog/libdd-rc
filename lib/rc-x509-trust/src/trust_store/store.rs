@@ -12,14 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::sync::Arc;
+
 use rc_crypto::{Signature, certificate::id::CertId, keys::SignatureVerifyErr};
 use rc_x509_roots::RootCertificate;
 use thiserror::Error;
 use tracing::{debug, error, trace};
-use valuable::Valuable;
 
 use crate::{
-    EndpointHostname,
+    AsLogValue, EndpointHostname,
     cert::UntrustedCert,
     chain::{
         ChainBuildError, ChainVerifyError, EKUPolicy, build_unverified_chain_for, verify_chain,
@@ -42,8 +43,21 @@ pub enum VerificationError {
 
     /// The candidate chain cannot be trusted and the payload should be
     /// discarded.
-    #[error("chain verify error: {0}")]
-    ChainVerify(#[from] ChainVerifyError),
+    #[error("chain verify error for cert ID {}: {error}", leaf_cert.cert_id())]
+    ChainVerify {
+        /// The root used for verification.
+        root_cert: Box<RootCertificate>, // Boxed due to size.
+
+        /// The intermediates used for verification (ordered from leaf to root).
+        intermediates: Vec<Arc<UntrustedCert>>,
+
+        /// The claimed signer certificate.
+        leaf_cert: Arc<UntrustedCert>,
+
+        /// The underlying verification error.
+        #[source]
+        error: ChainVerifyError,
+    },
 
     /// The chain was valid and trusted, but the signature did not originate
     /// from the indicated leaf / signer certificate.
@@ -84,7 +98,7 @@ where
     {
         for cert in certs {
             debug!(
-                cert = cert.as_value(),
+                cert = cert.as_log_value(),
                 "adding new certificate to local cache"
             );
 
@@ -105,15 +119,15 @@ where
     /// success / failure.
     pub fn verify(
         &self,
-        signing_cert_id: CertId,
-        signature: Signature,
+        signing_cert_id: &CertId,
+        signature: &Signature,
         payload: &[u8],
         endpoint: &EndpointHostname,
     ) -> Result<(), VerificationError> {
         let leaf = self
             .cache
-            .get(&signing_cert_id)
-            .ok_or_else(|| VerificationError::MissingLeafCert(signing_cert_id))?;
+            .get(signing_cert_id)
+            .ok_or_else(|| VerificationError::MissingLeafCert(signing_cert_id.clone()))?;
 
         // Build a candidate chain, that may be completely untrustworthy.
         //
@@ -127,14 +141,14 @@ where
 
         trace!(
             %endpoint,
-            candidate_chain = candidate_chain.as_value(),
+            candidate_chain = candidate_chain.as_log_value(),
             "unverified chain built for signature verification"
         );
 
         // Verify the chain is valid - see `verify_chain()` for the specifics.
         let cert = match verify_chain(
             &leaf,
-            candidate_chain,
+            &candidate_chain,
             EKUPolicy::RequireCodeSigning,
             endpoint,
         ) {
@@ -145,7 +159,7 @@ where
                 debug!(
                     %signature,
                     %endpoint,
-                    signer_cert = cert.as_value(),
+                    signer_cert = cert.as_log_value(),
                     "chain verified as trusted"
                 );
 
@@ -159,24 +173,29 @@ where
                     error=%e,
                     %signature,
                     %endpoint,
-                    signer_cert = leaf.as_value(),
+                    signer_cert = leaf.as_log_value(),
                     "chain verification failed"
                 );
 
-                return Err(VerificationError::ChainVerify(e));
+                return Err(VerificationError::ChainVerify {
+                    root_cert: Box::new(candidate_chain.root().to_owned()),
+                    intermediates: candidate_chain.as_slice().to_vec(),
+                    leaf_cert: leaf,
+                    error: e,
+                });
             }
         };
 
         // Finally, verify the signature against the known-valid chain, which
         // may or may not have produced the signature.
-        match cert.public_key().verify(payload, &signature) {
+        match cert.public_key().verify(payload, signature) {
             Ok(()) => {
                 // Success - this signature is valid.
 
                 debug!(
                     %signature,
                     %endpoint,
-                    signer_cert = cert.as_value(),
+                    signer_cert = cert.as_log_value(),
                     "signature verified"
                 );
 
@@ -189,7 +208,7 @@ where
                     error=%e,
                     %signature,
                     %endpoint,
-                    signer_cert = leaf.as_value(),
+                    signer_cert = leaf.as_log_value(),
                     "signature verification failure"
                 );
 
@@ -206,9 +225,12 @@ mod tests {
     use assert_matches::assert_matches;
     use proptest::prelude::*;
 
+    use rc_x509_test_helpers::test_issuer::{
+        MissingIntermediate, TestCA, TestChain, ValidChain, arbitrary_chain,
+    };
+
     use crate::{
         chain::tests::{ChainError, InvalidChain, arbitrary_invalid_chain},
-        test_issuer::{MissingIntermediate, TestCA, TestChain, ValidChain, arbitrary_chain},
         trust_store::{cache::MemoryCertCache, tests::arbitrary_ordered_root_set},
     };
 
@@ -295,6 +317,28 @@ mod tests {
 
             test_prop_bad_signature(roots, chain, &data, sig);
         }
+
+        /// Assert a valid signature over a payload that is modified causes a
+        /// signature verification failure.
+        #[test]
+        fn prop_signature_over_modified_payload(
+            roots in arbitrary_ordered_root_set(&CA, &CA2),
+            chain in arbitrary_chain(&CA, 0..=5_u8, ValidChain::default()),
+            data in crate::tests::arbitrary_bytes(1..1025),
+            modify_idx in any::<proptest::sample::Index>(),
+        ) {
+            // Generate a valid signature over data.
+            let sig = chain.leaf.sign(&data);
+
+            // Modify a byte in the payload.
+            let mut data = data.to_vec();
+            {
+                let value = modify_idx.get_mut(&mut data);
+                *value = value.wrapping_add(1);
+            }
+
+            test_prop_bad_signature(roots, chain, &data, sig);
+        }
     }
 
     fn test_prop_verify(roots: RootSet<2>, chain: TestChain, data: &[u8]) {
@@ -317,8 +361,8 @@ mod tests {
         // verify!
         store
             .verify(
-                chain.leaf.cert().cert_id().clone(),
-                signature,
+                chain.leaf.cert().cert_id(),
+                &signature,
                 data,
                 &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
             )
@@ -342,8 +386,8 @@ mod tests {
         // verify!
         let err = store
             .verify(
-                chain.leaf.cert().cert_id().clone(),
-                Signature::try_from(&[42_u8][..]).expect("well formed"),
+                chain.leaf.cert().cert_id(),
+                &Signature::try_from(&[42_u8][..]).expect("well formed"),
                 Default::default(),
                 &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
             )
@@ -354,7 +398,27 @@ mod tests {
         chain.assert_err(match err {
             VerificationError::MissingLeafCert(_) => unreachable!(),
             VerificationError::ChainBuild(e) => ChainError::Build(e),
-            VerificationError::ChainVerify(e) => ChainError::Verify(e),
+            VerificationError::ChainVerify {
+                root_cert,
+                intermediates,
+                leaf_cert,
+                error,
+            } => {
+                // The indicated failed chain must match the bad input chain.
+                assert_eq!(root_cert.fingerprint(), chain.root().fingerprint());
+                assert_eq!(leaf_cert.fingerprint(), chain.leaf.cert().fingerprint());
+                // The returned intermediates are ordered from leaf -> root,
+                // whereas chain.intermediates is ordered from root -> leaf.
+                assert!(
+                    intermediates.iter().map(|v| v.fingerprint()).eq(chain
+                        .intermediates
+                        .iter()
+                        .rev()
+                        .map(|v| v.cert().fingerprint()))
+                );
+
+                ChainError::Verify(error)
+            }
             VerificationError::Signature(_) => unreachable!(), // Fails before this
         });
     }
@@ -387,8 +451,8 @@ mod tests {
         // verify!
         let err = store
             .verify(
-                chain.leaf.cert().cert_id().clone(),
-                Signature::try_from(&[42_u8][..]).expect("well formed"),
+                chain.leaf.cert().cert_id(),
+                &Signature::try_from(&[42_u8][..]).expect("well formed"),
                 Default::default(),
                 &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
             )
@@ -442,8 +506,8 @@ mod tests {
         // verify!
         let err = store
             .verify(
-                chain.leaf.cert().cert_id().clone(),
-                sig,
+                chain.leaf.cert().cert_id(),
+                &sig,
                 data,
                 &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
             )

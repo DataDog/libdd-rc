@@ -51,7 +51,9 @@ missing_debug_implementations = "warn" # Frequently used bound on data structure
 unused_crate_dependencies = "warn"     # Warn for unused dependencies
 
 # `cfg(fuzzing)` is used by cargo fuzz - do not warn about it.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+#
+# `cfg(tracing_unstable)` optionally enables structured `valuable` log fields.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(tracing_unstable)"] }
 
 [workspace.dependencies]
 rc-crypto = { version = "0.1.8", path = "lib/rc-crypto", default-features = false }
@@ -59,5 +61,5 @@ rc-x509-client = { version = "0.3.0", path = "lib/rc-x509-client", default-featu
 rc-x509-ffi = { version = "0.1.0", path = "lib/rc-x509-ffi", default-features = false }
 rc-x509-proto = { version = "0.5.0", path = "lib/rc-x509-proto" }
 rc-x509-roots = { version = "1.1.0", path = "lib/rc-x509-roots", default-features = false }
-rc-x509-test-helpers = { version = "0.1.1", path = "lib/rc-x509-test-helpers" }
+rc-x509-test-helpers = { version = "0.1.2", path = "lib/rc-x509-test-helpers" }
 rc-x509-trust = { version = "0.3.0", path = "lib/rc-x509-trust", default-features = false }
