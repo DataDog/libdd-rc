@@ -21,8 +21,8 @@ pub mod codec;
 pub mod connection;
 pub mod dispatch;
 pub mod entrypoint;
+mod host_metadata;
 pub mod host_runtime;
-mod host_tags;
 mod metrics;
 mod payload;
 mod prod_sealed;
@@ -30,7 +30,7 @@ mod shutdown_signal;
 
 pub use abort_on_drop::*;
 pub use app_info::*;
-pub use host_tags::*;
+pub use host_metadata::*;
 pub use payload::*;
 pub use prod_sealed::*;
 pub use shutdown_signal::*;

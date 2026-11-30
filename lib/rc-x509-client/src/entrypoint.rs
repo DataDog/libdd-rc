@@ -30,8 +30,8 @@ use crate::{
     connection::{
         AttestationVerifier, ConnectionActor, ConnectionEvent, ConnectionUpdate, MessageDelegate,
     },
+    host_metadata::HostMetadataPublisher,
     host_runtime::Connection,
-    host_tags::{HostTagsSetter, HostTagsWatch},
     metrics::InstanceMetrics,
 };
 
@@ -84,10 +84,9 @@ pub struct Main<V> {
     /// this entrypoint.
     verifier: V,
 
-    /// The latest host tags set through [`Main::host_tags()`], reported on
+    /// The latest metadata set through [`Main::host_metadata()`], reported on
     /// every connection.
-    host_tags_watch: HostTagsWatch,
-    host_tags_setter: HostTagsSetter,
+    host_metadata: HostMetadataPublisher,
 }
 
 impl Main<TrustStore<2, MemoryCertCache>> {
@@ -100,22 +99,19 @@ impl Main<TrustStore<2, MemoryCertCache>> {
             MemoryCertCache::new(APPROX_MAX_CACHE_BYTES as _),
         );
 
-        let (host_tags_watch, host_tags_setter) = HostTagsWatch::new();
-
         Self {
             app_info,
             verifier,
-            host_tags_watch,
-            host_tags_setter,
+            host_metadata: HostMetadataPublisher::new(),
         }
     }
 }
 
 impl<V> Main<V> {
-    /// A handle to replace the host tags this instance reports, usable at any
+    /// A handle to replace the metadata this instance reports, usable at any
     /// time, including before [`LibraryEntrypoint::entrypoint()`] runs.
-    pub fn host_tags(&self) -> HostTagsSetter {
-        self.host_tags_setter.clone()
+    pub fn host_metadata(&self) -> HostMetadataPublisher {
+        self.host_metadata.clone()
     }
 
     /// Replace the signature verifier with `v`, reducing the security of this
@@ -129,8 +125,7 @@ impl<V> Main<V> {
         Main {
             app_info: self.app_info,
             verifier: v,
-            host_tags_watch: self.host_tags_watch,
-            host_tags_setter: self.host_tags_setter,
+            host_metadata: self.host_metadata,
         }
     }
 }
@@ -162,7 +157,7 @@ where
             metrics,
             self.app_info,
             Arc::new(self.verifier),
-            self.host_tags_watch,
+            self.host_metadata,
         )));
 
         // Wait forever for the shutdown signal.
@@ -196,7 +191,7 @@ async fn handle_connection_events<IO, V>(
     metrics: Arc<InstanceMetrics>,
     app_info: AppInfo,
     verifier: Arc<V>,
-    host_tags_watch: HostTagsWatch,
+    host_metadata: HostMetadataPublisher,
 ) where
     IO: Connection,
     V: AttestationVerifier + 'static,
@@ -258,7 +253,7 @@ async fn handle_connection_events<IO, V>(
                     stop.clone(),
                     delegate,
                     dispatch_stream,
-                    host_tags_watch.clone(),
+                    host_metadata.subscribe(),
                     Arc::clone(&metrics),
                 );
                 let task = tokio::spawn(conn.run());

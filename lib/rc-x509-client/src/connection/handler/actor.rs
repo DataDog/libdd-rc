@@ -25,8 +25,8 @@ use crate::{
     codec::{DecodingError, ServerToClient},
     connection::handler::ServerMessageDelegate,
     dispatch::DispatchResult,
+    host_metadata::{HostMetadata, HostMetadataSubscriber},
     host_runtime::Connection,
-    host_tags::{HostTags, HostTagsWatch},
     metrics::InstanceMetrics,
 };
 
@@ -53,8 +53,8 @@ pub(crate) struct ConnectionActor<IO, T, D> {
     /// A [`ServerToClient`] message processing delegate.
     delegate: T,
 
-    /// The latest host tags set by the host application.
-    host_tags_watch: HostTagsWatch,
+    /// The latest metadata set by the host application.
+    host_metadata: HostMetadataSubscriber,
 
     /// Client metrics shared across connections.
     metrics: Arc<InstanceMetrics>,
@@ -74,7 +74,7 @@ where
         stop: CancellationToken,
         delegate: T,
         dispatch_stream: D,
-        host_tags_watch: HostTagsWatch,
+        host_metadata: HostMetadataSubscriber,
         metrics: Arc<InstanceMetrics>,
     ) -> Self {
         Self {
@@ -82,7 +82,7 @@ where
             stop: stop.clone(),
             dispatch_stream: Some(dispatch_stream),
             delegate,
-            host_tags_watch,
+            host_metadata,
             metrics,
         }
     }
@@ -119,11 +119,11 @@ where
         // handled via the delegate path below.
         self.delegate = self.delegate.send_hello(&mut self.io).await;
 
-        // Every connection reports the latest host tags, then reports them
-        // again whenever they change.
-        let tags = self.host_tags_watch.latest();
-        self.report_host_tags(&tags);
-        let mut host_tags_open = true;
+        // Every connection reports the latest host metadata, then reports it
+        // again whenever it changes.
+        let metadata = self.host_metadata.latest();
+        self.report_host_metadata(&metadata);
+        let mut host_metadata_open = true;
 
         pin_mut!(dispatch_ack);
         pin_mut!(server_messages);
@@ -156,25 +156,26 @@ where
                     }
                 }
 
-                tags = self.host_tags_watch.next_change(), if host_tags_open => {
-                    match tags {
-                        Some(tags) => self.report_host_tags(&tags),
-                        // The setter is gone, so the tags can no longer change.
-                        None => host_tags_open = false,
+                metadata = self.host_metadata.next_change(), if host_metadata_open => {
+                    match metadata {
+                        Some(metadata) => self.report_host_metadata(&metadata),
+                        // The publisher is gone, so the metadata can no longer
+                        // change.
+                        None => host_metadata_open = false,
                     }
                 }
             };
         }
     }
 
-    /// Report `tags` to the backend.
+    /// Report `metadata` to the backend.
     ///
-    /// TODO: the protocol message that carries host tags doesn't exist yet,
-    /// so this only logs.
-    fn report_host_tags(&mut self, tags: &HostTags) {
+    /// TODO: the protocol message that carries host metadata doesn't exist
+    /// yet, so this only logs.
+    fn report_host_metadata(&mut self, metadata: &HostMetadata) {
         debug!(
-            count = tags.tags().len(),
-            "reporting host tags (not yet sent to the backend)"
+            tag_count = metadata.tags().len(),
+            "reporting host metadata (not yet sent to the backend)"
         );
     }
 
@@ -221,6 +222,7 @@ mod tests {
         codec::ClientToServer,
         connection::{handler::delegate::MessageDelegate, mock_verifier::MockVerifier},
         dispatch::new_dispatcher_interconnect,
+        host_metadata::HostMetadataPublisher,
         mocks::{io::new_io_pair, mock_endpoint_hostname},
     };
 
@@ -236,7 +238,7 @@ mod tests {
         let stop = CancellationToken::default();
         let metrics = Arc::new(InstanceMetrics::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let (host_tags_watch, _host_tags_setter) = HostTagsWatch::new();
+        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
@@ -249,7 +251,7 @@ mod tests {
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_tags_watch,
+            host_metadata.subscribe(),
             metrics,
         );
 
@@ -276,7 +278,7 @@ mod tests {
         let stop = CancellationToken::default();
         let metrics = Arc::new(InstanceMetrics::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let (host_tags_watch, _host_tags_setter) = HostTagsWatch::new();
+        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
@@ -289,7 +291,7 @@ mod tests {
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_tags_watch,
+            host_metadata.subscribe(),
             metrics,
         );
 
@@ -316,7 +318,7 @@ mod tests {
         let stop = CancellationToken::default();
         let metrics = Arc::new(InstanceMetrics::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let (host_tags_watch, _host_tags_setter) = HostTagsWatch::new();
+        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
@@ -329,7 +331,7 @@ mod tests {
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_tags_watch,
+            host_metadata.subscribe(),
             metrics,
         );
 
@@ -356,7 +358,7 @@ mod tests {
         let stop = CancellationToken::default();
         let metrics = Arc::new(InstanceMetrics::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let (host_tags_watch, _host_tags_setter) = HostTagsWatch::new();
+        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
@@ -369,7 +371,7 @@ mod tests {
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_tags_watch,
+            host_metadata.subscribe(),
             metrics,
         );
 
@@ -423,7 +425,7 @@ mod tests {
         let stop = CancellationToken::default();
         let metrics = Arc::new(InstanceMetrics::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let (host_tags_watch, _host_tags_setter) = HostTagsWatch::new();
+        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
@@ -436,7 +438,7 @@ mod tests {
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_tags_watch,
+            host_metadata.subscribe(),
             metrics,
         );
 
