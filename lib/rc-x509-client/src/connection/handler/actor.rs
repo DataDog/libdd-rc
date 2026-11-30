@@ -19,7 +19,7 @@ use rc_x509_proto::protocol::v1;
 use tokio::time::Instant;
 use tokio_stream::StreamExt;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, trace};
+use tracing::{debug, error, trace};
 
 use crate::{
     codec::{DecodingError, ServerToClient},
@@ -54,7 +54,10 @@ pub(crate) struct ConnectionActor<IO, T, D> {
     delegate: T,
 
     /// The latest metadata set by the host application.
-    host_metadata: HostMetadataSubscriber,
+    ///
+    /// Some when initialised, None after calling [`Self::run()`] (impossible to
+    /// call twice).
+    host_metadata: Option<HostMetadataSubscriber>,
 
     /// Client metrics shared across connections.
     metrics: Arc<InstanceMetrics>,
@@ -82,7 +85,7 @@ where
             stop: stop.clone(),
             dispatch_stream: Some(dispatch_stream),
             delegate,
-            host_metadata,
+            host_metadata: Some(host_metadata),
             metrics,
         }
     }
@@ -121,12 +124,13 @@ where
 
         // Every connection reports the latest host metadata, then reports it
         // again whenever it changes.
-        let metadata = self.host_metadata.latest();
-        self.report_host_metadata(&metadata);
-        let mut host_metadata_open = true;
+        let mut host_metadata = self.host_metadata.take().expect("first call");
+        self.report_host_metadata(&host_metadata.latest());
+        let host_metadata_changes = host_metadata.into_stream();
 
         pin_mut!(dispatch_ack);
         pin_mut!(server_messages);
+        pin_mut!(host_metadata_changes);
 
         loop {
             tokio::select! {
@@ -156,12 +160,12 @@ where
                     }
                 }
 
-                metadata = self.host_metadata.next_change(), if host_metadata_open => {
-                    match metadata {
-                        Some(metadata) => self.report_host_metadata(&metadata),
-                        // The publisher is gone, so the metadata can no longer
-                        // change.
-                        None => host_metadata_open = false,
+                v = host_metadata_changes.next() => {
+                    match v {
+                        Some(v) => self.report_host_metadata(&v),
+                        // The entrypoint holds the publisher for longer than
+                        // any connection runs.
+                        None => { error!("unexpected host metadata publisher shutdown"); return }
                     }
                 }
             };

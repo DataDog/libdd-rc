@@ -18,7 +18,9 @@
 
 use std::sync::Arc;
 
+use futures::Stream;
 use tokio::sync::watch;
+use tokio_stream::wrappers::WatchStream;
 
 /// The latest metadata reported by the host application.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -85,22 +87,23 @@ impl HostMetadataPublisher {
 pub(crate) struct HostMetadataSubscriber(watch::Receiver<HostMetadata>);
 
 impl HostMetadataSubscriber {
-    /// Wait for the metadata to change, returning the new metadata, or
-    /// [`None`] once it can no longer change because every
-    /// [`HostMetadataPublisher`] has been dropped.
-    pub(crate) async fn next_change(&mut self) -> Option<HostMetadata> {
-        self.0.changed().await.ok()?;
-        Some(self.latest())
-    }
-
-    /// The latest metadata, marking it as seen by [`Self::next_change()`].
+    /// The latest metadata, marking it as seen so [`Self::into_stream()`] only
+    /// yields later changes.
     pub(crate) fn latest(&mut self) -> HostMetadata {
         self.0.borrow_and_update().clone()
+    }
+
+    /// A stream of the metadata changes not yet seen, ending once every
+    /// [`HostMetadataPublisher`] has been dropped.
+    pub(crate) fn into_stream(self) -> impl Stream<Item = HostMetadata> {
+        WatchStream::from_changes(self.0)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use tokio_stream::StreamExt;
+
     use super::*;
 
     #[test]
@@ -147,20 +150,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_next_change_returns_new_metadata() {
+    async fn test_stream_yields_changes_after_latest() {
         let publisher = HostMetadataPublisher::new();
         let mut subscriber = publisher.subscribe();
         publisher.set_tags(["env:prod"]);
+        assert_eq!(subscriber.latest().tags(), ["env:prod"]);
 
-        let metadata = subscriber.next_change().await.expect("publisher is alive");
-        assert_eq!(metadata.tags(), ["env:prod"]);
+        let changes = subscriber.into_stream();
+        tokio::pin!(changes);
+
+        // Setting the same tags again isn't a change, so the first item is the
+        // next different set.
+        publisher.set_tags(["env:prod"]);
+        publisher.set_tags(["env:staging"]);
+
+        let metadata = changes.next().await.expect("publisher is alive");
+        assert_eq!(metadata.tags(), ["env:staging"]);
     }
 
     #[tokio::test]
-    async fn test_next_change_ends_once_publisher_dropped() {
+    async fn test_stream_ends_once_publisher_dropped() {
         let publisher = HostMetadataPublisher::new();
-        let mut subscriber = publisher.subscribe();
+        let changes = publisher.subscribe().into_stream();
+        tokio::pin!(changes);
+
         drop(publisher);
-        assert!(subscriber.next_change().await.is_none());
+        assert!(changes.next().await.is_none());
     }
 }
