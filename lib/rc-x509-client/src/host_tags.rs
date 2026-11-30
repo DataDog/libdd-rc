@@ -15,18 +15,14 @@
 //! The host tags ("key:value" strings) a host application reports for this
 //! client, used by the backend for RPC targeting.
 
-use std::{
-    hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 use tokio::sync::watch;
 
-/// The latest normalised set of host tags, and its fingerprint.
+/// The latest normalised set of host tags.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HostTags {
     tags: Arc<[String]>,
-    fingerprint: u64,
 }
 
 impl Default for HostTags {
@@ -47,21 +43,11 @@ impl HostTags {
         tags.sort_unstable();
         tags.dedup();
 
-        let mut hasher = DefaultHasher::new();
-        tags.hash(&mut hasher);
-
-        Self {
-            tags: tags.into(),
-            fingerprint: hasher.finish(),
-        }
+        Self { tags: tags.into() }
     }
 
     pub(crate) fn tags(&self) -> &[String] {
         &self.tags
-    }
-
-    pub(crate) fn fingerprint(&self) -> u64 {
-        self.fingerprint
     }
 }
 
@@ -77,7 +63,7 @@ impl HostTagsSetter {
     pub fn set(&self, tags: impl IntoIterator<Item = impl AsRef<str>>) {
         let new = HostTags::new(tags);
         self.0.send_if_modified(|current| {
-            if current.fingerprint == new.fingerprint {
+            if *current == new {
                 return false;
             }
             *current = new;
@@ -124,13 +110,13 @@ mod tests {
     }
 
     #[test]
-    fn test_fingerprint_ignores_order_and_duplicates() {
+    fn test_equality_ignores_order_and_duplicates() {
         let a = HostTags::new(["env:prod", "host:a"]);
         let b = HostTags::new(["host:a", "env:prod", "host:a"]);
         let c = HostTags::new(["env:prod", "host:b"]);
 
-        assert_eq!(a.fingerprint(), b.fingerprint());
-        assert_ne!(a.fingerprint(), c.fingerprint());
+        assert_eq!(a, b);
+        assert_ne!(a, c);
     }
 
     #[test]

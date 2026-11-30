@@ -174,7 +174,6 @@ where
     fn report_host_tags(&mut self, tags: &HostTags) {
         debug!(
             count = tags.tags().len(),
-            fingerprint = tags.fingerprint(),
             "reporting host tags (not yet sent to the backend)"
         );
     }
