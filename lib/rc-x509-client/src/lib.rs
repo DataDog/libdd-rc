@@ -55,6 +55,11 @@ mod tests {
         prop::collection::vec(any::<u8>(), size).prop_map(Bytes::from)
     }
 
+    /// Generate an arbitrary list of host tags.
+    pub(crate) fn arbitrary_tags() -> impl Strategy<Value = std::sync::Arc<[String]>> {
+        prop::collection::vec(any::<String>(), 0..8).prop_map(Into::into)
+    }
+
     /// Generate an arbitrary, valid-length [`CertId`].
     pub(crate) fn arbitrary_cert_id() -> impl Strategy<Value = CertId> {
         prop::collection::vec(any::<u8>(), CertId::MIN_LENGTH..=CertId::MAX_LENGTH)

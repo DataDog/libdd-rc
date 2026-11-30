@@ -38,6 +38,7 @@ use crate::{
         },
     },
     dispatch::Dispatch,
+    host_metadata::HostMetadata,
     host_runtime::CorrelationId,
 };
 
@@ -67,7 +68,7 @@ where
 {
     const IS_HANDSHAKE_COMPLETE: bool = Active::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO, _metadata: HostMetadata) -> State<V> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 

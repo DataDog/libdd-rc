@@ -22,6 +22,7 @@ use crate::{
         AttestationVerifier, SendToServer,
         delegate::fsm::{Active, Error, Fsm, Handshaking, PreHandshake, ServerMessageDelegate},
     },
+    host_metadata::HostMetadata,
 };
 
 /// The current typestate of the [`Fsm`] for the connection.
@@ -94,16 +95,16 @@ where
     /// # Panics
     ///
     /// Panics if this is not the first call to `self`.
-    pub(crate) async fn send_hello<IO>(self, reply: &mut IO) -> State<V>
+    pub(crate) async fn send_hello<IO>(self, reply: &mut IO, metadata: HostMetadata) -> State<V>
     where
         IO: SendToServer,
         V: AttestationVerifier,
     {
         match self {
-            State::PreHandshake(s) => s.send_hello(reply).await,
-            State::Handshaking(s) => s.send_hello(reply).await,
-            State::Active(s) => s.send_hello(reply).await,
-            State::Error(s) => s.send_hello(reply).await,
+            State::PreHandshake(s) => s.send_hello(reply, metadata).await,
+            State::Handshaking(s) => s.send_hello(reply, metadata).await,
+            State::Active(s) => s.send_hello(reply, metadata).await,
+            State::Error(s) => s.send_hello(reply, metadata).await,
         }
     }
 

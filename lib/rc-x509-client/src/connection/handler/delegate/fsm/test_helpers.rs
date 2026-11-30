@@ -31,6 +31,7 @@ use crate::{
         ReconnectionData,
         handler::{AttestationVerifier, ServerMessageDelegate as _, delegate::MessageDelegate},
     },
+    host_metadata::HostMetadata,
     host_runtime::CorrelationId,
     mocks::io::{MockIO, MockIOServer},
     tests::arbitrary_bytes,
@@ -50,7 +51,7 @@ pub(crate) async fn do_handshake<V>(
 where
     V: AttestationVerifier,
 {
-    let d = d.send_hello(client).await;
+    let d = d.send_hello(client, HostMetadata::default()).await;
 
     let client_nonce = assert_matches!(
         server.recv().await,

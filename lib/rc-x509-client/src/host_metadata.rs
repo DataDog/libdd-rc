@@ -24,13 +24,16 @@ use tokio_stream::wrappers::WatchStream;
 
 /// The latest metadata reported by the host application.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct HostMetadata {
+#[cfg_attr(test, derive(proptest_derive::Arbitrary))]
+pub struct HostMetadata {
     /// The normalised host tags, see [`normalise_tags()`].
+    #[cfg_attr(test, proptest(strategy = "crate::tests::arbitrary_tags()"))]
     tags: Arc<[String]>,
 }
 
 impl HostMetadata {
-    pub(crate) fn tags(&self) -> &[String] {
+    /// The normalised host tags.
+    pub fn tags(&self) -> &[String] {
         &self.tags
     }
 }

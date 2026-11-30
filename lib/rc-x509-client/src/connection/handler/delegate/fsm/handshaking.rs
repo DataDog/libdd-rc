@@ -26,6 +26,7 @@ use crate::{
             delegate::{retry_send, state::State},
         },
     },
+    host_metadata::HostMetadata,
 };
 
 use super::{Active, Fsm, ServerMessageDelegate};
@@ -46,7 +47,7 @@ where
 {
     const IS_HANDSHAKE_COMPLETE: bool = Handshaking::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO, _metadata: HostMetadata) -> State<V> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 

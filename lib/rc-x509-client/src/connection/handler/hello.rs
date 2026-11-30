@@ -15,11 +15,14 @@
 use rc_crypto::connection_id::IdNonce;
 use tokio_util::bytes::Bytes;
 
-use crate::{app_info::AppInfo, codec::ClientToServer, metrics::InstanceMetrics};
+use crate::{
+    app_info::AppInfo, codec::ClientToServer, host_metadata::HostMetadata, metrics::InstanceMetrics,
+};
 
 pub(super) fn build_hello(
     app_info: &AppInfo,
     metrics: &InstanceMetrics,
+    metadata: HostMetadata,
 ) -> (IdNonce, ClientToServer) {
     let nonce = IdNonce::default();
     let client_nonce = Bytes::copy_from_slice(nonce.as_bytes());
@@ -35,6 +38,39 @@ pub(super) fn build_hello(
             version_info: metrics.version().clone(),
             app_name: app_info.name().clone(),       // Refclone
             app_version: app_info.version().clone(), // Refclone
+            metadata,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use rc_x509_proto::protocol::v1::{self, client_to_server::Message};
+
+    use super::*;
+    use crate::host_metadata::HostMetadataPublisher;
+
+    /// The host tags are sent on the wire as the ClientHello's metadata
+    /// snapshot.
+    #[test]
+    fn test_hello_encodes_metadata_snapshot() {
+        let publisher = HostMetadataPublisher::new();
+        publisher.set_tags(["env:prod", "app:web"]);
+        let metadata = publisher.subscribe().latest();
+
+        let (_nonce, hello) = build_hello(
+            &AppInfo::new("test", "0.0.0"),
+            &InstanceMetrics::default(),
+            metadata,
+        );
+
+        let wire: v1::ClientToServer =
+            rc_x509_proto::decode(Bytes::from(hello)).expect("valid encoding");
+        let snapshot = match wire.message {
+            Some(Message::ClientHello(v)) => v.metadata_snapshot.expect("snapshot is set"),
+            other => panic!("unexpected message {other:?}"),
+        };
+        assert_eq!(snapshot.host_tags, ["app:web", "env:prod"]);
+        assert!(snapshot.integration_metadata.is_empty());
+    }
 }

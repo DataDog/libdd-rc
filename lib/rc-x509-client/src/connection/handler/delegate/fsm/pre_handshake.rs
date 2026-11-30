@@ -32,6 +32,7 @@ use crate::{
         },
     },
     dispatch::DispatchPublisher,
+    host_metadata::HostMetadata,
     metrics::InstanceMetrics,
 };
 
@@ -79,8 +80,8 @@ where
 
     /// Send a `ClientHello`, (re)starting the handshake and transitioning to
     /// [`Handshaking`] with a freshly generated nonce.
-    async fn send_hello(self, reply: &mut IO) -> State<V> {
-        let (nonce, hello) = build_hello(&self.state.app_info, &self.metrics);
+    async fn send_hello(self, reply: &mut IO, metadata: HostMetadata) -> State<V> {
+        let (nonce, hello) = build_hello(&self.state.app_info, &self.metrics, metadata);
         retry_send(reply, hello, &self.stop).await;
 
         State::Handshaking(self.into_state(Handshaking(nonce)))

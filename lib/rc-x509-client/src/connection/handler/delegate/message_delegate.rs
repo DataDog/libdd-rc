@@ -25,6 +25,7 @@ use crate::{
         AttestationVerifier, SendToServer, ServerMessageDelegate, delegate::state::State,
     },
     dispatch::DispatchPublisher,
+    host_metadata::HostMetadata,
     metrics::InstanceMetrics,
 };
 
@@ -106,8 +107,8 @@ where
     IO: SendToServer,
     V: AttestationVerifier,
 {
-    async fn send_hello(self, reply: &mut IO) -> Self {
-        Self(self.0.send_hello(reply).await)
+    async fn send_hello(self, reply: &mut IO, metadata: HostMetadata) -> Self {
+        Self(self.0.send_hello(reply, metadata).await)
     }
 
     async fn process(self, msg: Result<ServerToClient, DecodingError>, reply: &mut IO) -> Self {
@@ -186,7 +187,7 @@ mod tests {
         let (mut client, mut server) = new_io_pair();
 
         // Trigger the delegate to send the initial handshake message.
-        d = d.send_hello(&mut client).await;
+        d = d.send_hello(&mut client, HostMetadata::default()).await;
 
         // Which drives the state to "handshaking":
         assert_matches!(d.state(), State::Handshaking(..));
@@ -203,6 +204,7 @@ mod tests {
                 version_info,
                 app_name,
                 app_version,
+                metadata,
             }) => {
                 assert_eq!(graceful.as_raw(), 0);
                 assert_eq!(ungraceful.as_raw(), 0);
@@ -211,6 +213,7 @@ mod tests {
                 assert_eq!(version_info, BuildVersion::from_build());
                 assert_eq!(app_name.to_string(), "bananas");
                 assert_eq!(app_version.to_string(), "opaque 1.0.0");
+                assert_eq!(metadata, HostMetadata::default());
                 assert_eq!(client_nonce.len(), 16); // 128 bits of randomness.
 
                 client_nonce
@@ -799,7 +802,7 @@ mod tests {
         let (mut client, mut server) = new_io_pair();
 
         // Trigger the delegate to send the initial handshake message.
-        d = d.send_hello(&mut client).await;
+        d = d.send_hello(&mut client, HostMetadata::default()).await;
 
         // Which drives the state to "handshaking":
         assert_matches!(d.state(), State::Handshaking(..));
@@ -880,7 +883,7 @@ mod tests {
         }
 
         // Trigger the delegate to send the initial handshake message.
-        d = d.send_hello(&mut client).await;
+        d = d.send_hello(&mut client, HostMetadata::default()).await;
 
         // Verify the data provided in the handshake, and extract the nonce:
         let client_nonce = assert_matches!(

@@ -120,12 +120,14 @@ where
         // The first action is to send the connection-opening ClientHello
         // handshake message to begin the protocol. The ClientHelloAck will be
         // handled via the delegate path below.
-        self.delegate = self.delegate.send_hello(&mut self.io).await;
-
-        // Every connection reports the latest host metadata, then reports it
-        // again whenever it changes.
+        //
+        // Every connection sends the latest host metadata in the ClientHello,
+        // then reports it again whenever it changes.
         let mut host_metadata = self.host_metadata.take().expect("first call");
-        self.report_host_metadata(&host_metadata.latest());
+        self.delegate = self
+            .delegate
+            .send_hello(&mut self.io, host_metadata.latest())
+            .await;
         let host_metadata_changes = host_metadata.into_stream();
 
         pin_mut!(dispatch_ack);
@@ -172,10 +174,9 @@ where
         }
     }
 
-    /// Report `metadata` to the backend.
+    /// Report a change to `metadata` to the backend.
     ///
-    /// TODO: the protocol message that carries host metadata doesn't exist
-    /// yet, so this only logs.
+    /// TODO: send a `MetadataUpdate`, so this only logs for now.
     fn report_host_metadata(&mut self, metadata: &HostMetadata) {
         debug!(
             tag_count = metadata.tags().len(),
@@ -265,6 +266,49 @@ mod tests {
         stop.cancel();
 
         // Wait for the actor to stop:
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("timeout waiting for shutdown")
+            .expect("connection control panic");
+    }
+
+    /// The ClientHello carries the host tags set before the connection started.
+    #[tokio::test]
+    async fn test_hello_reports_latest_host_metadata() {
+        let (client, mut server) = new_io_pair();
+        let (mut dispatch_publish, _dispatch_stream, _dispatch_responder) =
+            new_dispatcher_interconnect();
+
+        let stop = CancellationToken::default();
+        let metrics = Arc::new(InstanceMetrics::default());
+        let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
+        let host_metadata = HostMetadataPublisher::new();
+        host_metadata.set_tags(["env:prod", "app:web"]);
+        let actor = ConnectionActor::new(
+            client,
+            stop.clone(),
+            MessageDelegate::new(
+                stop.clone(),
+                Arc::clone(&metrics),
+                dispatch_publish,
+                AppInfo::new("test", "0.0.0"),
+                mock_endpoint_hostname(),
+                MockVerifier::default(),
+            ),
+            dispatch_stream,
+            host_metadata.subscribe(),
+            metrics,
+        );
+
+        let task = tokio::spawn(actor.run());
+
+        let metadata = assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::ClientHello { metadata, .. }) => metadata
+        );
+        assert_eq!(metadata.tags(), ["app:web", "env:prod"]);
+
+        stop.cancel();
         tokio::time::timeout(Duration::from_secs(5), task)
             .await
             .expect("timeout waiting for shutdown")
