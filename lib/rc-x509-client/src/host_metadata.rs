@@ -97,6 +97,7 @@ impl HostMetadataPublisher {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
     use tokio_stream::StreamExt;
 
     use super::*;
@@ -161,5 +162,33 @@ mod tests {
 
         drop(publisher);
         assert!(changes.next().await.is_none());
+    }
+
+    proptest! {
+        /// Normalising doesn't depend on the order the tags arrive in.
+        #[test]
+        fn prop_normalise_ignores_order(
+            (tags, shuffled) in prop::collection::vec(any::<String>(), 0..16)
+                .prop_flat_map(|v| (Just(v.clone()), Just(v).prop_shuffle())),
+        ) {
+            prop_assert_eq!(normalise_tags(&tags), normalise_tags(&shuffled));
+        }
+
+        /// Duplicate tags are collapsed into one, without changing the output.
+        #[test]
+        fn prop_normalise_collapses_duplicates(
+            tags in prop::collection::vec(any::<String>(), 0..16),
+        ) {
+            let doubled: Vec<_> = tags.iter().chain(tags.iter()).cloned().collect();
+            let out = normalise_tags(&doubled);
+
+            // No duplicates are present in the output
+            for pair in out.windows(2) {
+                prop_assert!(pair[0] < pair[1], "duplicate or unsorted: {:?}, {:?}", pair[0], pair[1]);
+            }
+
+            // Duplicates in the input don't change the output
+            prop_assert_eq!(&out, &normalise_tags(&tags));
+        }
     }
 }
