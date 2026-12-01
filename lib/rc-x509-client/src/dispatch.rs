@@ -124,9 +124,9 @@ pub enum DispatchError {
     #[error("dispatch handler exceeded the maximum execution duration")]
     HandlerExecTimeout,
 
-    /// The maximum number of dispatch requests awaiting deferred payload
-    /// verification (pending resolution of a missing certificate) has been
-    /// reached.
+    /// The dispatch request could not be deferred pending resolution of a
+    /// missing certificate, as doing so would exceed the configured
+    /// (approximate) deferred payload size limit.
     ///
     /// The message will not be delivered.
     #[error("deferred payload verification limit reached")]
@@ -190,18 +190,32 @@ impl DispatchPublisher {
             Err(TrySendError::Full(_)) => DispatchError::DispatchRequestQueueFull,
         };
 
+        self.report_error(correlation_id, err.clone()).await;
+
+        Err(err)
+    }
+
+    /// Publish `err` to the response stream (if still live) as the result of
+    /// the request identified by `correlation_id`, without delivering any
+    /// payload to the host application.
+    ///
+    /// This is used to report a failure to dispatch a request that never
+    /// reached the dispatch queue. A warn log is emitted.
+    ///
+    /// ## Blocking
+    ///
+    /// This method blocks until there is space in the response queue.
+    pub(crate) async fn report_error(&self, correlation_id: CorrelationId, err: DispatchError) {
         warn!(%correlation_id, error=%err, "dispatch failure");
 
         if let Some(tx) = self.errors.upgrade() {
             let _ = tx
                 .send(DispatchResult {
                     correlation_id,
-                    result: Err(err.clone()),
+                    result: Err(err),
                 })
                 .await;
         }
-
-        Err(err)
     }
 
     /// Take ownership of a stream of [`DispatchResult`] responses.
