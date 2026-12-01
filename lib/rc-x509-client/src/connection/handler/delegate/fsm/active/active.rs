@@ -80,8 +80,8 @@ where
 
             ServerToClient::CertificatePush(certs) => self.handle_cert_push(reply, certs).await,
 
-            ServerToClient::SetReconnectionData(..) => {
-                // TODO: implement.
+            ServerToClient::SetReconnectionData(v) => {
+                self.instance_state.set_reconnection_data(v);
                 State::Active(self)
             }
 
