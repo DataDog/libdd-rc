@@ -53,10 +53,16 @@ fn normalise_tags(tags: impl IntoIterator<Item = impl AsRef<str>>) -> Arc<[Strin
 
 /// Publishes the metadata reported by an `rc-x509-client` instance.
 ///
-/// The latest metadata is kept, and every [`HostMetadataSubscriber`] is
-/// notified when it changes.
+/// The latest metadata is kept, and every stream from [`Self::subscribe()`]
+/// yields it when it changes.
 #[derive(Debug, Clone)]
 pub struct HostMetadataPublisher(Arc<watch::Sender<HostMetadata>>);
+
+impl Default for HostMetadataPublisher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl HostMetadataPublisher {
     /// Construct a new [`HostMetadataPublisher`], starting out with no
@@ -65,10 +71,15 @@ impl HostMetadataPublisher {
         Self(Arc::new(watch::Sender::new(HostMetadata::default())))
     }
 
-    /// Subscribe to the metadata published from now on, starting from the
-    /// latest metadata.
-    pub(crate) fn subscribe(&self) -> HostMetadataSubscriber {
-        HostMetadataSubscriber(self.0.subscribe())
+    /// The latest metadata.
+    pub(crate) fn latest(&self) -> HostMetadata {
+        self.0.borrow().clone()
+    }
+
+    /// A stream of the metadata changes published after this call, ending once
+    /// every [`HostMetadataPublisher`] has been dropped.
+    pub(crate) fn subscribe(&self) -> impl Stream<Item = HostMetadata> + use<> {
+        WatchStream::from_changes(self.0.subscribe())
     }
 
     /// Replace the full set of host tags.
@@ -81,25 +92,6 @@ impl HostMetadataPublisher {
             current.tags = tags;
             true
         });
-    }
-}
-
-/// Observes the metadata published by the [`HostMetadataPublisher`] it was
-/// subscribed from.
-#[derive(Debug)]
-pub(crate) struct HostMetadataSubscriber(watch::Receiver<HostMetadata>);
-
-impl HostMetadataSubscriber {
-    /// The latest metadata, marking it as seen so [`Self::into_stream()`] only
-    /// yields later changes.
-    pub(crate) fn latest(&mut self) -> HostMetadata {
-        self.0.borrow_and_update().clone()
-    }
-
-    /// A stream of the metadata changes not yet seen, ending once every
-    /// [`HostMetadataPublisher`] has been dropped.
-    pub(crate) fn into_stream(self) -> impl Stream<Item = HostMetadata> {
-        WatchStream::from_changes(self.0)
     }
 }
 
@@ -128,38 +120,28 @@ mod tests {
     #[test]
     fn test_set_tags_only_notifies_on_change() {
         let publisher = HostMetadataPublisher::new();
-        let mut subscriber = publisher.subscribe();
+        let mut rx = publisher.0.subscribe();
 
         publisher.set_tags(["env:prod", "host:a"]);
-        assert!(subscriber.0.has_changed().unwrap());
-        assert_eq!(subscriber.latest().tags(), ["env:prod", "host:a"]);
+        assert!(rx.has_changed().unwrap());
+        rx.mark_unchanged();
+        assert_eq!(publisher.latest().tags(), ["env:prod", "host:a"]);
 
         // The same set, in a different order, with a duplicate.
         publisher.set_tags(["host:a", "env:prod", "env:prod"]);
-        assert!(!subscriber.0.has_changed().unwrap());
+        assert!(!rx.has_changed().unwrap());
 
         publisher.set_tags(["env:prod", "host:b"]);
-        assert!(subscriber.0.has_changed().unwrap());
-        assert_eq!(subscriber.latest().tags(), ["env:prod", "host:b"]);
-    }
-
-    #[test]
-    fn test_late_subscriber_sees_latest_tags() {
-        let publisher = HostMetadataPublisher::new();
-        publisher.set_tags(["env:prod"]);
-
-        let mut late = publisher.subscribe();
-        assert_eq!(late.latest().tags(), ["env:prod"]);
+        assert!(rx.has_changed().unwrap());
+        assert_eq!(publisher.latest().tags(), ["env:prod", "host:b"]);
     }
 
     #[tokio::test]
-    async fn test_stream_yields_changes_after_latest() {
+    async fn test_subscribe_yields_later_changes() {
         let publisher = HostMetadataPublisher::new();
-        let mut subscriber = publisher.subscribe();
         publisher.set_tags(["env:prod"]);
-        assert_eq!(subscriber.latest().tags(), ["env:prod"]);
 
-        let changes = subscriber.into_stream();
+        let changes = publisher.subscribe();
         tokio::pin!(changes);
 
         // Setting the same tags again isn't a change, so the first item is the
@@ -172,9 +154,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_stream_ends_once_publisher_dropped() {
+    async fn test_subscribe_ends_once_publisher_dropped() {
         let publisher = HostMetadataPublisher::new();
-        let changes = publisher.subscribe().into_stream();
+        let changes = publisher.subscribe();
         tokio::pin!(changes);
 
         drop(publisher);

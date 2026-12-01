@@ -16,7 +16,6 @@ use std::fmt::Debug;
 
 use crate::{
     codec::{ClientToServer, DecodingError, ServerToClient},
-    host_metadata::HostMetadata,
     host_runtime::{Connection, ConnectionErr},
 };
 
@@ -28,13 +27,8 @@ use crate::{
 pub(super) trait ServerMessageDelegate<IO: SendToServer>:
     Debug + Send + Sync + Sized
 {
-    /// Send a `ClientHello` handshake message, reporting `metadata` as the
-    /// initial metadata snapshot.
-    fn send_hello(
-        self,
-        reply: &mut IO,
-        metadata: HostMetadata,
-    ) -> impl Future<Output = Self> + Send + Sync;
+    /// Send a `ClientHello` handshake message.
+    fn send_hello(self, reply: &mut IO) -> impl Future<Output = Self> + Send + Sync;
 
     /// Process the request in `msg`, raising a protocol error if it could not
     /// be decoded.

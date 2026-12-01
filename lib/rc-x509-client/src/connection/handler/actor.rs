@@ -25,9 +25,9 @@ use crate::{
     codec::{DecodingError, ServerToClient},
     connection::handler::ServerMessageDelegate,
     dispatch::DispatchResult,
-    host_metadata::{HostMetadata, HostMetadataSubscriber},
+    host_metadata::HostMetadata,
     host_runtime::Connection,
-    metrics::InstanceMetrics,
+    instance_state::InstanceState,
 };
 
 /// The control loop for a single connection to the RC backend.
@@ -53,14 +53,8 @@ pub(crate) struct ConnectionActor<IO, T, D> {
     /// A [`ServerToClient`] message processing delegate.
     delegate: T,
 
-    /// The latest metadata set by the host application.
-    ///
-    /// Some when initialised, None after calling [`Self::run()`] (impossible to
-    /// call twice).
-    host_metadata: Option<HostMetadataSubscriber>,
-
-    /// Client metrics shared across connections.
-    metrics: Arc<InstanceMetrics>,
+    /// Client state shared across connections.
+    instance_state: Arc<InstanceState>,
 }
 
 impl<IO, T, D> ConnectionActor<IO, T, D>
@@ -77,16 +71,14 @@ where
         stop: CancellationToken,
         delegate: T,
         dispatch_stream: D,
-        host_metadata: HostMetadataSubscriber,
-        metrics: Arc<InstanceMetrics>,
+        instance_state: Arc<InstanceState>,
     ) -> Self {
         Self {
             io,
             stop: stop.clone(),
             dispatch_stream: Some(dispatch_stream),
             delegate,
-            host_metadata: Some(host_metadata),
-            metrics,
+            instance_state,
         }
     }
 }
@@ -104,31 +96,29 @@ where
     pub(crate) async fn run(self) {
         // Grab the timestamp for connection lifetime reporting later.
         let start = Instant::now();
-        let metrics = Arc::clone(&self.metrics);
+        let instance_state = Arc::clone(&self.instance_state);
 
         // Run the main actor loop.
         self.run_loop().await;
 
         // Record the duration this connection was active.
-        metrics.set_last_conn_duration(start.elapsed());
+        instance_state.set_last_conn_duration(start.elapsed());
     }
 
     async fn run_loop(mut self) {
         let dispatch_ack = self.dispatch_stream.take().expect("first call");
         let server_messages = self.io.take_recv_stream().expect("first call");
 
+        // The ClientHello carries the latest host metadata, and later changes
+        // are reported as they happen. Subscribe before building it so that no
+        // change is missed; one made in between is reported twice, which is
+        // harmless.
+        let host_metadata_changes = self.instance_state.host_metadata().subscribe();
+
         // The first action is to send the connection-opening ClientHello
         // handshake message to begin the protocol. The ClientHelloAck will be
         // handled via the delegate path below.
-        //
-        // Every connection sends the latest host metadata in the ClientHello,
-        // then reports it again whenever it changes.
-        let mut host_metadata = self.host_metadata.take().expect("first call");
-        self.delegate = self
-            .delegate
-            .send_hello(&mut self.io, host_metadata.latest())
-            .await;
-        let host_metadata_changes = host_metadata.into_stream();
+        self.delegate = self.delegate.send_hello(&mut self.io).await;
 
         pin_mut!(dispatch_ack);
         pin_mut!(server_messages);
@@ -165,7 +155,7 @@ where
                 v = host_metadata_changes.next() => {
                     match v {
                         Some(v) => self.report_host_metadata(&v),
-                        // The entrypoint holds the publisher for longer than
+                        // InstanceState holds the publisher for as long as
                         // any connection runs.
                         None => { error!("unexpected host metadata publisher shutdown"); return }
                     }
@@ -241,23 +231,21 @@ mod tests {
             new_dispatcher_interconnect();
 
         let stop = CancellationToken::default();
-        let metrics = Arc::new(InstanceMetrics::default());
+        let instance_state = Arc::new(InstanceState::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
             MessageDelegate::new(
                 stop.clone(),
-                Arc::clone(&metrics),
+                Arc::clone(&instance_state),
                 dispatch_publish,
                 AppInfo::new("test", "0.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_metadata.subscribe(),
-            metrics,
+            instance_state,
         );
 
         let task = tokio::spawn(actor.run());
@@ -280,24 +268,23 @@ mod tests {
             new_dispatcher_interconnect();
 
         let stop = CancellationToken::default();
-        let metrics = Arc::new(InstanceMetrics::default());
-        let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
         let host_metadata = HostMetadataPublisher::new();
         host_metadata.set_tags(["env:prod", "app:web"]);
+        let instance_state = Arc::new(InstanceState::new(host_metadata));
+        let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
             MessageDelegate::new(
                 stop.clone(),
-                Arc::clone(&metrics),
+                Arc::clone(&instance_state),
                 dispatch_publish,
                 AppInfo::new("test", "0.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_metadata.subscribe(),
-            metrics,
+            instance_state,
         );
 
         let task = tokio::spawn(actor.run());
@@ -324,23 +311,21 @@ mod tests {
             new_dispatcher_interconnect();
 
         let stop = CancellationToken::default();
-        let metrics = Arc::new(InstanceMetrics::default());
+        let instance_state = Arc::new(InstanceState::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
             MessageDelegate::new(
                 stop.clone(),
-                Arc::clone(&metrics),
+                Arc::clone(&instance_state),
                 dispatch_publish,
                 AppInfo::new("test", "0.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_metadata.subscribe(),
-            metrics,
+            instance_state,
         );
 
         let task = tokio::spawn(actor.run());
@@ -364,23 +349,21 @@ mod tests {
             new_dispatcher_interconnect();
 
         let stop = CancellationToken::default();
-        let metrics = Arc::new(InstanceMetrics::default());
+        let instance_state = Arc::new(InstanceState::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
             MessageDelegate::new(
                 stop.clone(),
-                Arc::clone(&metrics),
+                Arc::clone(&instance_state),
                 dispatch_publish,
                 AppInfo::new("test", "0.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_metadata.subscribe(),
-            metrics,
+            instance_state,
         );
 
         let task = tokio::spawn(actor.run());
@@ -404,23 +387,21 @@ mod tests {
             new_dispatcher_interconnect();
 
         let stop = CancellationToken::default();
-        let metrics = Arc::new(InstanceMetrics::default());
+        let instance_state = Arc::new(InstanceState::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
             MessageDelegate::new(
                 stop.clone(),
-                Arc::clone(&metrics),
+                Arc::clone(&instance_state),
                 dispatch_publish,
                 AppInfo::new("test", "0.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_metadata.subscribe(),
-            metrics,
+            instance_state,
         );
 
         // Before the actor runs for the first time, stage the two inputs to
@@ -471,23 +452,21 @@ mod tests {
             new_dispatcher_interconnect();
 
         let stop = CancellationToken::default();
-        let metrics = Arc::new(InstanceMetrics::default());
+        let instance_state = Arc::new(InstanceState::default());
         let dispatch_stream = dispatch_publish.take_recv_stream().expect("first call");
-        let host_metadata = HostMetadataPublisher::new();
         let actor = ConnectionActor::new(
             client,
             stop.clone(),
             MessageDelegate::new(
                 stop.clone(),
-                Arc::clone(&metrics),
+                Arc::clone(&instance_state),
                 dispatch_publish,
                 AppInfo::new("test", "0.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
             ),
             dispatch_stream,
-            host_metadata.subscribe(),
-            metrics,
+            instance_state,
         );
 
         let _task = tokio::spawn(actor.run());

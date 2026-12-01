@@ -38,7 +38,6 @@ use crate::{
         },
     },
     dispatch::Dispatch,
-    host_metadata::HostMetadata,
     host_runtime::CorrelationId,
 };
 
@@ -68,7 +67,7 @@ where
 {
     const IS_HANDSHAKE_COMPLETE: bool = Active::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO, _metadata: HostMetadata) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO) -> State<V> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 
@@ -81,8 +80,8 @@ where
 
             ServerToClient::CertificatePush(certs) => self.handle_cert_push(reply, certs).await,
 
-            ServerToClient::SetReconnectionData(..) => {
-                // TODO: implement.
+            ServerToClient::SetReconnectionData(v) => {
+                self.instance_state.set_reconnection_data(v);
                 State::Active(self)
             }
 

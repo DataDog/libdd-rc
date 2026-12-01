@@ -23,7 +23,7 @@ pub mod dispatch;
 pub mod entrypoint;
 mod host_metadata;
 pub mod host_runtime;
-mod metrics;
+mod instance_state;
 mod payload;
 mod prod_sealed;
 mod shutdown_signal;

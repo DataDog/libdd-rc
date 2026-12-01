@@ -17,9 +17,7 @@ use std::fmt::Debug;
 use tracing::debug;
 
 use crate::connection::handler::SendToServer;
-use crate::{
-    codec::ServerToClient, connection::handler::delegate::state::State, host_metadata::HostMetadata,
-};
+use crate::{codec::ServerToClient, connection::handler::delegate::state::State};
 
 use super::{Fsm, ServerMessageDelegate};
 
@@ -42,7 +40,7 @@ where
 {
     const IS_HANDSHAKE_COMPLETE: bool = Error::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO, _metadata: HostMetadata) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO) -> State<V> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 

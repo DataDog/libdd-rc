@@ -17,7 +17,6 @@ use std::fmt::Debug;
 use crate::{
     codec::ServerToClient,
     connection::handler::{SendToServer, delegate::state::State},
-    host_metadata::HostMetadata,
 };
 
 /// A state machine that processes [`ServerToClient`] messages.
@@ -31,17 +30,12 @@ where
     #[allow(dead_code)]
     const IS_HANDSHAKE_COMPLETE: bool;
 
-    /// Send a `ClientHello` handshake message, reporting `metadata` as the
-    /// initial metadata snapshot.
+    /// Send a `ClientHello` handshake message.
     ///
     /// # Panics
     ///
     /// Panics if this is not the first call to `self` (the state machine).
-    fn send_hello(
-        self,
-        reply: &mut IO,
-        metadata: HostMetadata,
-    ) -> impl Future<Output = State<V>> + Send + Sync;
+    fn send_hello(self, reply: &mut IO) -> impl Future<Output = State<V>> + Send + Sync;
 
     /// Process the decoded `msg`.
     fn process(
