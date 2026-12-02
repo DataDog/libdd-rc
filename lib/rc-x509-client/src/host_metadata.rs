@@ -190,5 +190,30 @@ mod tests {
             // Duplicates in the input don't change the output
             prop_assert_eq!(&out, &normalise_tags(&tags));
         }
+
+        /// Publishing tags notifies subscribers only when the normalised tags change.
+        #[test]
+        fn prop_set_tags_only_notifies_on_change(
+            (a, b) in prop::collection::vec(any::<String>(), 0..16)
+                .prop_flat_map(|v| {
+                    let doubled: Vec<_> = v.iter().chain(v.iter()).cloned().collect();
+                    prop_oneof![
+                        // An unrelated set of tags, which almost always normalises
+                        // differently and so should notify.
+                        (Just(v.clone()), prop::collection::vec(any::<String>(), 0..16)),
+                        // The same tags reordered and duplicated, which normalise the same
+                        // and so should not notify.
+                        (Just(v), Just(doubled).prop_shuffle()),
+                    ]
+                })
+        ) {
+            let publisher = HostMetadataPublisher::new();
+            let mut rx = publisher.0.subscribe();
+
+            publisher.set_tags(&a);
+            rx.mark_unchanged();
+            publisher.set_tags(&b);
+            prop_assert_eq!(rx.has_changed().unwrap(), normalise_tags(&a) != normalise_tags(&b));
+        }
     }
 }
