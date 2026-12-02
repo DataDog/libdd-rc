@@ -26,6 +26,7 @@ use crate::{
         GracefulDisconnectionCount, LastConnectedDuration, ReconnectionData,
         UngracefulDisconnectionCount,
     },
+    host_metadata::HostMetadataPublisher,
 };
 
 /// State and metrics shared by the client library across connections.
@@ -42,9 +43,27 @@ pub(crate) struct InstanceState {
     /// The most recent opaque [`ReconnectionData`] provided by the server, to
     /// be reflected back in the next `ClientHello`.
     reconnection_data: Mutex<Option<ReconnectionData>>,
+
+    /// The metadata set by the host application, sent in every `ClientHello`
+    /// and watched by each connection for changes.
+    host_metadata: HostMetadataPublisher,
 }
 
 impl InstanceState {
+    /// Construct the state for a new client instance, reporting the metadata
+    /// published through `host_metadata`.
+    pub(crate) fn new(host_metadata: HostMetadataPublisher) -> Self {
+        Self {
+            host_metadata,
+            ..Default::default()
+        }
+    }
+
+    /// The metadata set by the host application.
+    pub(crate) fn host_metadata(&self) -> &HostMetadataPublisher {
+        &self.host_metadata
+    }
+
     /// Return the [`BuildVersion`] for this execution.
     pub(crate) fn version(&self) -> &BuildVersion {
         &self.version

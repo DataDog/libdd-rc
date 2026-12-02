@@ -35,6 +35,37 @@ pub(super) fn build_hello(
             version_info: instance_state.version().clone(),
             app_name: app_info.name().clone(),       // Refclone
             app_version: app_info.version().clone(), // Refclone
+            metadata: instance_state.host_metadata().latest(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use rc_x509_proto::protocol::v1::{self, client_to_server::Message};
+
+    use super::*;
+    use crate::host_metadata::HostMetadataPublisher;
+
+    /// The host tags are sent on the wire as the ClientHello's metadata
+    /// snapshot.
+    #[test]
+    fn test_hello_encodes_metadata_snapshot() {
+        let publisher = HostMetadataPublisher::new();
+        publisher.set_tags(["env:prod", "app:web"]);
+
+        let (_nonce, hello) = build_hello(
+            &AppInfo::new("test", "0.0.0"),
+            &InstanceState::new(publisher),
+        );
+
+        let wire: v1::ClientToServer =
+            rc_x509_proto::decode(Bytes::from(hello)).expect("valid encoding");
+        let snapshot = match wire.message {
+            Some(Message::ClientHello(v)) => v.metadata_snapshot.expect("snapshot is set"),
+            other => panic!("unexpected message {other:?}"),
+        };
+        assert_eq!(snapshot.host_tags, ["app:web", "env:prod"]);
+        assert!(snapshot.integration_metadata.is_empty());
+    }
 }

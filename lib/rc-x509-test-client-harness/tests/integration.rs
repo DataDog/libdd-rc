@@ -85,6 +85,7 @@ async fn test_handshake() {
             version_info,
             app_name,
             app_version,
+            metadata,
         } => {
             assert_eq!(client_nonce.len(), 16); // 128 bits of randomness
             assert_eq!(graceful.as_raw(), 0);
@@ -93,6 +94,7 @@ async fn test_handshake() {
             assert_eq!(reconnection_data, None);
             assert_eq!(app_name.to_string(), "test");
             assert_eq!(app_version.to_string(), "0.0.0");
+            assert!(metadata.tags().is_empty());
 
             (client_nonce, version_info)
         }

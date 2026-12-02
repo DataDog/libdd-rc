@@ -140,6 +140,7 @@ mod tests {
             mock_verifier::MockVerifier,
         },
         dispatch::new_dispatcher_interconnect,
+        host_metadata::HostMetadata,
         mocks::{io::new_io_pair, mock_endpoint_hostname},
     };
 
@@ -265,6 +266,7 @@ mod tests {
                 version_info,
                 app_name,
                 app_version,
+                metadata,
             }) => {
                 assert_eq!(graceful.as_raw(), 0);
                 assert_eq!(ungraceful.as_raw(), 0);
@@ -273,6 +275,7 @@ mod tests {
                 assert_eq!(version_info, BuildVersion::from_build());
                 assert_eq!(app_name.to_string(), "bananas");
                 assert_eq!(app_version.to_string(), "opaque 1.0.0");
+                assert_eq!(metadata, HostMetadata::default());
                 assert_eq!(client_nonce.len(), 16); // 128 bits of randomness.
 
                 client_nonce
