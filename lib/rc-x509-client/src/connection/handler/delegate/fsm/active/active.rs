@@ -260,23 +260,31 @@ where
             Err(VerifyFailure::MissingCert {
                 missing_cert_id,
                 deferred_count,
+                is_first_for_this_cert,
             }) => {
                 debug!(
                     %missing_cert_id,
                     %deferred_count,
+                    %is_first_for_this_cert,
                     "deferring validation to resolve missing certificate"
                 );
 
                 // Request the server push the missing certificate (and the
                 // chain to it) so the deferred verification can complete later.
-                retry_send(
-                    reply,
-                    ClientToServer::ChainFetch {
-                        cert_id: missing_cert_id,
-                    },
-                    &self.stop,
-                )
-                .await;
+                if is_first_for_this_cert {
+                    debug!(
+                        %missing_cert_id,
+                        "fetching missing certificate"
+                    );
+                    retry_send(
+                        reply,
+                        ClientToServer::ChainFetch {
+                            cert_id: missing_cert_id,
+                        },
+                        &self.stop,
+                    )
+                    .await;
+                }
 
                 return State::Active(self);
             }
