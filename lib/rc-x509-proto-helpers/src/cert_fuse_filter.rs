@@ -52,12 +52,9 @@ impl CertFuseFilter {
     }
 
     /// Returns true if a certificate identified by `cert_id` was (probably)
-    /// present in the [`CertCache`] when this filter was
-    /// constructed.
+    /// present in the set of `cert_ids` this filter was constructed from.
     ///
     /// Never returns a false negative, but may return a false positive.
-    ///
-    /// [`CertCache`]: super::CertCache
     pub fn contains(&self, cert_id: &CertId) -> bool {
         self.filter.contains(&make_key(cert_id))
     }

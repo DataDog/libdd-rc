@@ -34,6 +34,7 @@ The following crates are published to [crates.io] via the
 
 - `rc-crypto`
 - `rc-x509-proto`
+- `rc-x509-proto-helpers`
 - `rc-x509-test-helpers`
 - `rc-x509-trust`
 - `rc-x509-client`
