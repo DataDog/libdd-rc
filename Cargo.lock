@@ -1665,6 +1665,8 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "rc-crypto",
+ "rc-x509-proto",
+ "thiserror",
  "twox-hash",
  "xorf",
 ]
@@ -1685,6 +1687,7 @@ dependencies = [
  "rc-crypto",
  "rc-x509-client",
  "rc-x509-proto",
+ "rc-x509-proto-helpers",
  "rc-x509-roots",
  "rc-x509-test-helpers",
  "rc-x509-trust",

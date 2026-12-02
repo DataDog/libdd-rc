@@ -29,11 +29,8 @@ use rc_x509_client::{
     host_runtime::CorrelationId,
 };
 use rc_x509_proto::{magic_tunnel::v1::magic_tunnel_response, protocol::v1};
-use rc_x509_test_client_harness::{
-    TestClientBuilder,
-    client::{TestConn, conn_id_to_proto},
-    logging,
-};
+use rc_x509_proto_helpers::connection_id_to_proto;
+use rc_x509_test_client_harness::{TestClientBuilder, client::TestConn, logging};
 use rc_x509_test_helpers::test_issuer::{TestCA, TestChain, ValidChain, arbitrary_chain};
 use rc_x509_trust::chain::MAX_INTERMEDIATES;
 use tokio_util::bytes::Bytes;
@@ -64,7 +61,7 @@ async fn test_dispatch_happy_path() {
     conn.push_chain(&chain).await;
 
     // Perform the connection handshake to obtain the connection ID.
-    let connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request:
     let request = conn.new_magic_tunnel_dispatch(
@@ -134,7 +131,7 @@ async fn test_dispatch_handler_error() {
     conn.push_chain(&chain).await;
 
     // Perform the connection handshake to obtain the connection ID.
-    let connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request:
     let request = conn.new_magic_tunnel_dispatch(
@@ -205,7 +202,7 @@ async fn test_deferred_limit() {
         .with_max_deferred_payload_bytes(LIMIT)
         .build();
     let mut conn = client.new_connection().await;
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     let mut make_correlation_id = (0..).map(CorrelationId::new);
 
@@ -412,7 +409,7 @@ async fn test_prop_fatal_chain_defect(chain: TestChain) {
 
     // Perform the connection handshake to obtain the connection ID and drive
     // the client into the ready state.
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request:
     let request = conn.new_magic_tunnel_dispatch(
@@ -455,7 +452,7 @@ async fn test_prop_fatal_dispatch_defect(chain: TestChain, defect: DispatchDefec
 
     // Perform the connection handshake to obtain the connection ID and drive
     // the client into the ready state.
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a defective dispatch request:
     let mut request = conn.new_magic_tunnel_dispatch(
@@ -546,7 +543,7 @@ async fn test_prop_deferred_dispatch(
 
     // Perform a handshake to generate the connection ID and get the client into
     // the "active" state where it will accept dispatches.
-    let connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // Helper to create sequential correlation IDs.
     let mut make_correlation_id = (0..).map(CorrelationId::new);
@@ -649,7 +646,7 @@ async fn test_prop_excessively_long_chain(chain: TestChain) {
     let mut conn = client.new_connection().await;
 
     // No certs are pushed to the client before the handshake.
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request signed by the leaf of an insanely
     //    long chain:
