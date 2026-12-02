@@ -14,6 +14,8 @@
 
 //! Client library executor handle for FFI callers.
 
+#[cfg(debug_assertions)]
+use std::{env, ffi::OsString, fs};
 use std::{slice, str, time::Duration};
 
 use tokio::sync::mpsc;
@@ -64,7 +66,36 @@ pub unsafe extern "C" fn rc_init(
         .expect("version must be valid UTF-8")
         .to_string();
 
-    Box::into_raw(Ctx::new(Main::new(AppInfo::new(app_name, version))))
+    let main = Main::new(AppInfo::new(app_name, version));
+
+    // Debug builds only: dev environments sign with a throwaway root.
+    #[cfg(debug_assertions)]
+    let main = match read_testing_root_pem(env::var_os(TESTING_ROOT_PEM_ENV)) {
+        None => main,
+        Some(pem) => main
+            .with_testing_root_pem(&pem)
+            .unwrap_or_else(|e| panic!("{TESTING_ROOT_PEM_ENV} is not a certificate: {e}")),
+    };
+
+    Box::into_raw(Ctx::new(main))
+}
+
+/// Name of the environment variable holding the path of a PEM root certificate
+/// to trust instead of the production roots, in debug builds only.
+#[cfg(debug_assertions)]
+pub const TESTING_ROOT_PEM_ENV: &str = "RC_X509_DANGER_TESTING_ROOT_PEM";
+
+/// Reads the PEM file at `path`, if one is given.
+///
+/// Panics if the file can't be read, so a misconfigured dev client fails loudly
+/// instead of using the production roots.
+#[cfg(debug_assertions)]
+fn read_testing_root_pem(path: Option<OsString>) -> Option<Vec<u8>> {
+    let path = path?;
+    Some(
+        fs::read(&path)
+            .unwrap_or_else(|e| panic!("{TESTING_ROOT_PEM_ENV}: cannot read {path:?}: {e}")),
+    )
 }
 
 /// Stop the client running in [`Ctx`], and release all resources held by
@@ -220,6 +251,31 @@ mod tests {
 
     const fn is_send<T: Send>() {}
     const _: () = is_send::<FFIConnection>();
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn test_testing_root_pem_unset_keeps_production_roots() {
+        assert_eq!(read_testing_root_pem(None), None);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn test_testing_root_pem_reads_the_file() {
+        let path = env::temp_dir().join(format!("rc-x509-ffi-root-{}.pem", std::process::id()));
+        fs::write(&path, b"pem bytes").unwrap();
+
+        let pem = read_testing_root_pem(Some(path.clone().into_os_string()));
+
+        fs::remove_file(&path).unwrap();
+        assert_eq!(pem.as_deref(), Some(&b"pem bytes"[..]));
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "cannot read")]
+    fn test_testing_root_pem_missing_file_panics() {
+        read_testing_root_pem(Some(OsString::from("/nonexistent/rc-x509-root.pem")));
+    }
 
     /// Test the lifecycle of the library [`Ctx`] through the FFI interface,
     /// ensuring it is correctly initialised and gracefully stopped.

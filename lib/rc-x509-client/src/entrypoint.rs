@@ -17,6 +17,10 @@
 use std::{sync::Arc, time::Duration};
 
 use futures::{Stream, StreamExt};
+#[cfg(debug_assertions)]
+use rc_crypto::certificate::{Certificate, InvalidPem};
+#[cfg(debug_assertions)]
+use rc_x509_roots::RootCertificate;
 use rc_x509_roots::{R1, R2};
 use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
 use tokio_util::sync::CancellationToken;
@@ -112,6 +116,32 @@ impl Main<TrustStore<2, MemoryCertCache>> {
             verifier,
             max_deferred_payload_bytes: DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         }
+    }
+}
+
+#[cfg(debug_assertions)]
+impl Main<TrustStore<2, MemoryCertCache>> {
+    /// Trust only `root` when verifying payload signatures, instead of the
+    /// production roots.
+    ///
+    /// This is available in debug builds only, for test harnesses and dev
+    /// environments that sign with a throwaway root.
+    pub fn with_testing_root(self, root: RootCertificate) -> Self {
+        // A TrustStore holds exactly two roots; using the same one twice
+        // trusts only it.
+        self.with_testing_verifier(TrustStore::new(
+            [root.clone(), root],
+            MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
+        ))
+    }
+
+    /// Like [`Main::with_testing_root`], with the root given as a PEM-encoded
+    /// certificate.
+    ///
+    /// This is available in debug builds only.
+    pub fn with_testing_root_pem(self, pem: &[u8]) -> Result<Self, InvalidPem> {
+        let root = RootCertificate::from_trusted_cert(Certificate::from_pem(pem)?);
+        Ok(self.with_testing_root(root))
     }
 }
 
@@ -305,5 +335,28 @@ impl ActiveConn {
         }
 
         debug!("connection shutdown complete");
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use assert_matches::assert_matches;
+    use rc_x509_roots::R1_PEM;
+
+    use super::*;
+
+    #[test]
+    fn test_testing_root_pem_accepts_a_certificate() {
+        let main = Main::new(AppInfo::new("test", "0.0.0"));
+        assert!(main.with_testing_root_pem(R1_PEM.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn test_testing_root_pem_rejects_invalid_pem() {
+        let main = Main::new(AppInfo::new("test", "0.0.0"));
+        assert_matches!(
+            main.with_testing_root_pem(b"bananas"),
+            Err(InvalidPem::NoPEM)
+        );
     }
 }
