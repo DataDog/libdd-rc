@@ -29,6 +29,7 @@ xorf = { version = "0.13.0", default-features = false, features = ["binary-fuse"
 
 [dev-dependencies]
 proptest = "1.11.0"
+rc-x509-proto = { workspace = true, features = ["arbitrary"] }
 
 [features]
 # Replicate the rc-crypto conditional compilation flags so that code that

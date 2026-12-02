@@ -1672,6 +1672,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rc-x509-proto-helpers-fuzz"
+version = "0.0.0"
+dependencies = [
+ "libfuzzer-sys",
+ "rc-crypto",
+ "rc-x509-proto",
+ "rc-x509-proto-helpers",
+ "twox-hash",
+ "xorf",
+]
+
+[[package]]
 name = "rc-x509-roots"
 version = "1.1.0"
 dependencies = [

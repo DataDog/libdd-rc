@@ -50,6 +50,8 @@ jobs:
             dir: lib/rc-x509-ffi
           - name: "message_delivery"
             dir: lib/rc-x509-client
+          - name: "cert_fuse_filter"
+            dir: lib/rc-x509-proto-helpers
 
     runs-on: ubuntu-latest
     container:
