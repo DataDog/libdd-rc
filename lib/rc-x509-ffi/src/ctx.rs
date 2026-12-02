@@ -117,9 +117,14 @@ pub struct Ctx {
     /// [`crate::entrypoint()`] and all child tasks.
     runtime_thread: std::thread::JoinHandle<()>,
 
-    /// A [`Handle`] to the async runtime, used to spawn tasks into the runtime
-    /// for execution.
-    runtime_handle: tokio::runtime::Handle,
+    /// The capabilities bound to the runtime owned by this [`Ctx`]: connections
+    /// created from this [`Ctx`] spawn their blocking delivery tasks (I/O and
+    /// dispatch) through this executor, onto that runtime's blocking pool.
+    ///
+    /// The `Main` entrypoint built by `rc_init` carries its own lazily-bound
+    /// capability clone, which resolves to the same runtime from within the
+    /// worker thread's `block_on` context.
+    capabilities: crate::capabilities::HostCapabilities,
 
     /// A shutdown signal for the [`crate::entrypoint()`] to gracefully stop all
     /// work and return within the [`GRACEFUL_SHUTDOWN_TIMEOUT`].
@@ -145,9 +150,9 @@ impl Ctx {
         // be published to the non-FFI code.
         let (connection_events, conn_rx) = mpsc::unbounded_channel();
 
-        // Channel to pass the runtime handle out of the dedicated runtime
-        // thread, to the Ctx.
-        let (handle_tx, handle_rx) = std::sync::mpsc::channel();
+        // Channel to pass the runtime-bound capabilities out of the dedicated
+        // runtime thread, to the Ctx.
+        let (caps_tx, caps_rx) = std::sync::mpsc::channel();
 
         // Spawn a background thread to drive the async runtime for this client
         // instance.
@@ -161,8 +166,15 @@ impl Ctx {
                     .build()
                     .expect("tokio runtime init for rc-x509-client");
 
-                let handle = runtime.handle().clone();
-                handle_tx.send(handle).expect("handle transfer tx");
+                // Bind this Ctx's capabilities to the runtime the worker
+                // thread owns, so every task spawned through them (connection
+                // delivery tasks, and the entrypoint's own spawns made from
+                // within this runtime context) executes on this runtime.
+                let capabilities =
+                    crate::capabilities::HostCapabilities::from_handle(runtime.handle().clone());
+                caps_tx
+                    .send(capabilities)
+                    .expect("capabilities transfer tx");
 
                 // Execute the client library "main" entrypoint function to
                 // completion.
@@ -174,12 +186,12 @@ impl Ctx {
             })
             .expect("failed to spawn worker thread for rc-x509-client");
 
-        // Obtain a handle to spawn tasks into the runtime.
-        let runtime_handle = handle_rx.recv().expect("handle transfer rx");
+        // Obtain the capabilities bound to the worker thread's runtime.
+        let capabilities = caps_rx.recv().expect("capabilities transfer rx");
 
         Box::new(Self {
             runtime_thread,
-            runtime_handle,
+            capabilities,
             shutdown,
             connection_events,
         })
@@ -209,7 +221,7 @@ impl Ctx {
         dispatch_user_data: DispatchCbUserData,
     ) -> Box<FFIConnection> {
         FFIConnection::new(
-            self.runtime_handle.clone(),
+            self.capabilities.clone(),
             self.connection_events.clone(),
             dispatch,
             dispatch_user_data,

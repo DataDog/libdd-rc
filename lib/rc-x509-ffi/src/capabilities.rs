@@ -30,17 +30,35 @@ use libdd_capabilities::maybe_send::{MaybeSend, MaybeSync};
 use libdd_capabilities::spawn::SpawnError;
 use libdd_capabilities::{ClockCapability, Instant, SleepCapability};
 
-/// Tokio-backed capabilities for the native FFI layer: `tokio::time` sleep, a
-/// `std::time::Instant`-based clock, and task spawning onto the ambient tokio
-/// runtime.
+/// The capability bundle used by this crate's FFI layer.
 ///
-/// The runtime handle is captured lazily on first spawn: the FFI `Ctx`
-/// constructs its capabilities outside any runtime, and the client entrypoint
-/// spawns its tasks from within the Ctx's dedicated runtime thread, where the
-/// ambient handle resolves to that runtime.
+/// Native / wasip1: tokio-backed. A future wasm32-unknown-unknown backend
+/// swaps this alias (and [`HostBlockingTask`]) for event-loop-backed
+/// implementations, leaving the connection lifecycle code unchanged.
+pub(crate) type HostCapabilities = NativeClientCapabilities;
+
+/// The blocking task handle type produced by [`HostCapabilities`].
+pub(crate) type HostBlockingTask<T> = NativeBlockingTaskHandle<T>;
+
+/// Tokio-backed capabilities for the native FFI layer: `tokio::time` sleep, a
+/// `std::time::Instant`-based clock, and task spawning onto a tokio runtime.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct NativeClientCapabilities {
     executor: NativeExecutor,
+}
+
+impl NativeClientCapabilities {
+    /// Bind to an explicit tokio runtime handle.
+    ///
+    /// The FFI `Ctx` builds a dedicated runtime on its worker thread and
+    /// hands a clone of these capabilities to every connection it creates,
+    /// so their blocking tasks (I/O and dispatch delivery) run on that
+    /// runtime's blocking pool.
+    pub(crate) fn from_handle(handle: tokio::runtime::Handle) -> Self {
+        Self {
+            executor: NativeExecutor::from_handle(handle),
+        }
+    }
 }
 
 impl SleepCapability for NativeClientCapabilities {
@@ -66,6 +84,10 @@ impl ClockCapability for NativeClientCapabilities {
     }
 }
 
+// Refining the trait's `impl BlockingTaskHandle<T>` return to the concrete
+// handle type: the connection state machine stores these handles in fields,
+// which requires naming the type.
+#[allow(refining_impl_trait)]
 impl ExecutorCapability for NativeClientCapabilities {
     type Handle = NativeTaskHandle;
 
@@ -80,7 +102,7 @@ impl ExecutorCapability for NativeClientCapabilities {
         self.executor.spawn(task)
     }
 
-    fn spawn_blocking<F, T>(&self, task: F) -> impl BlockingTaskHandle<T>
+    fn spawn_blocking<F, T>(&self, task: F) -> NativeBlockingTaskHandle<T>
     where
         F: FnOnce() -> T + MaybeSend + 'static,
         T: MaybeSend + 'static,
@@ -99,8 +121,19 @@ impl NativeExecutor {
     fn runtime(&self) -> &Handle {
         self.handle.get_or_init(Handle::current)
     }
+
+    /// Bind to an explicit runtime handle.
+    fn from_handle(handle: Handle) -> Self {
+        let cell = OnceLock::new();
+        // `set` cannot fail on a fresh cell.
+        cell.set(handle).ok();
+        Self {
+            handle: Arc::new(cell),
+        }
+    }
 }
 
+#[allow(refining_impl_trait)] // see NativeClientCapabilities impl above
 impl ExecutorCapability for NativeExecutor {
     type Handle = NativeTaskHandle;
 
@@ -117,7 +150,7 @@ impl ExecutorCapability for NativeExecutor {
         }
     }
 
-    fn spawn_blocking<F, T>(&self, task: F) -> impl BlockingTaskHandle<T>
+    fn spawn_blocking<F, T>(&self, task: F) -> NativeBlockingTaskHandle<T>
     where
         F: FnOnce() -> T + MaybeSend + 'static,
         T: MaybeSend + 'static,
