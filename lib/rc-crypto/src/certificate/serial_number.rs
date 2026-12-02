@@ -15,12 +15,27 @@
 use std::{fmt::Display, ops::RangeInclusive};
 
 use bytes::Bytes;
+use thiserror::Error;
 use x509_parser::prelude::X509Certificate;
 
 use crate::{cached_string_repr::CachedStringRepr, hex::colon_string};
 
 /// The allowable [`SerialNumber`] byte lengths.
 const VALID_LENGTHS: RangeInclusive<usize> = 1..=20;
+
+/// A [`SerialNumber`] was an invalid length.
+#[derive(Debug, Error)]
+#[error("serial number of length {actual_len} is invalid")]
+pub struct InvalidSerialNumber {
+    actual_len: usize,
+}
+
+impl InvalidSerialNumber {
+    /// Return the length of the [`SerialNumber`] that was refused as invalid.
+    pub fn got_len(&self) -> usize {
+        self.actual_len
+    }
+}
 
 /// A [`Certificate`] serial number, potentially non-unique, set by the
 /// certificate issuer.
@@ -68,25 +83,25 @@ pub struct SerialNumber {
 impl SerialNumber {
     /// Construct a new [`SerialNumber`] from a raw byte array.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// This constructor panics if `value` is empty, or if the length exceeds 20
-    /// bytes.
-    fn new(value: impl Into<Bytes>) -> Self {
+    /// This constructor returns an error if `value` is empty, or if the length
+    /// exceeds 20 bytes.
+    fn new(value: impl Into<Bytes>) -> Result<Self, InvalidSerialNumber> {
         let bytes = value.into();
 
         // Correctness: reject out-of-spec serial numbers to bound the data
         // size of a serial number.
-        assert!(
-            VALID_LENGTHS.contains(&bytes.len()),
-            "serial number of length {} is invalid",
-            bytes.len()
-        );
+        if !VALID_LENGTHS.contains(&bytes.len()) {
+            return Err(InvalidSerialNumber {
+                actual_len: bytes.len(),
+            });
+        }
 
-        Self {
+        Ok(Self {
             bytes,
             rendered: Default::default(),
-        }
+        })
     }
 
     /// Render the [`SerialNumber`] as a lowercase hex string delimited by
@@ -117,8 +132,10 @@ impl<'a> From<&'a SerialNumber> for rcgen::SerialNumber {
     }
 }
 
-impl<'a> From<&'a X509Certificate<'a>> for SerialNumber {
-    fn from(cert: &'a X509Certificate<'a>) -> Self {
+impl<'a> TryFrom<&'a X509Certificate<'a>> for SerialNumber {
+    type Error = InvalidSerialNumber;
+
+    fn try_from(cert: &'a X509Certificate<'a>) -> Result<Self, Self::Error> {
         Self::new(cert.raw_serial().to_vec())
     }
 }
@@ -153,7 +170,7 @@ mod tests {
         let hex_str = "cc:cb:0f:63:f1:63:5e:f1:0e:26:e8:82:f7:7a:6e:f9";
 
         let raw = hex::decode(hex_str.replace(':', "")).expect("valid hex");
-        let sn = SerialNumber::new(raw.clone());
+        let sn = SerialNumber::new(raw.clone()).expect("valid serial");
 
         assert_eq!(sn.to_string(), hex_str);
         assert_eq!(sn.as_hex_str(), hex_str);
@@ -161,20 +178,23 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "serial number of length 0 is invalid")]
     fn test_empty() {
-        let _sn = SerialNumber::new([].as_slice());
+        let err = SerialNumber::new([].as_slice()).expect_err("must reject empty serial");
+        assert_eq!(err.got_len(), 0);
+        assert_eq!(err.to_string(), "serial number of length 0 is invalid");
     }
 
     #[test]
-    #[should_panic(expected = "serial number of length 21 is invalid")]
     fn test_too_long() {
-        let _sn = SerialNumber::new(
+        let err = SerialNumber::new(
             [
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
             ]
             .as_slice(),
-        );
+        )
+        .expect_err("must reject oversized serial");
+        assert_eq!(err.got_len(), 21);
+        assert_eq!(err.to_string(), "serial number of length 21 is invalid");
     }
 
     /// Assert how a serial number appears in structured logs.
@@ -185,7 +205,8 @@ mod tests {
                 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
             ]
             .as_slice(),
-        );
+        )
+        .expect("valid serial");
 
         assert_valuable_repr(
             &sn,
@@ -198,7 +219,7 @@ mod tests {
         fn prop_render_serial_number(
             value in prop::collection::vec(any::<u8>(), 1..20), // RFC 5280: 20 max
         ) {
-            let serial = SerialNumber::new(value.clone());
+            let serial = SerialNumber::new(value.clone()).expect("valid serial");
             let rendered = serial.as_hex_str();
 
             let rcgen_serial = rcgen::SerialNumber::from(&serial);

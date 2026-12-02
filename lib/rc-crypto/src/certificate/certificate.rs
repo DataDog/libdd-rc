@@ -25,7 +25,7 @@ use x509_parser::{
 
 use crate::{
     certificate::{
-        Fingerprint, SerialNumber, Validity,
+        Fingerprint, InvalidSerialNumber, SerialNumber, Validity,
         id::{CertId, InvalidCertId, InvalidIssuerCertId, IssuerCertId},
     },
     keys::PublicKey,
@@ -63,6 +63,10 @@ pub enum InvalidDer {
     /// (parser error).
     #[error("excess der bytes")]
     ExcessDER,
+
+    /// The [`SerialNumber`] in a [`Certificate`] is an invalid length.
+    #[error("invalid serial number in certificate: {0}")]
+    SerialNumber(#[from] InvalidSerialNumber),
 
     /// [`Validity`] in a [`Certificate`] is invalid.
     #[error("invalid timestamp in certificate validity: {0}")]
@@ -150,7 +154,7 @@ impl Certificate {
         }
 
         let fingerprint = Fingerprint::from(&cert);
-        let serial_number = SerialNumber::from(&cert);
+        let serial_number = SerialNumber::try_from(&cert)?;
         let validity = Validity::try_from(&cert)?;
         let cert_id = CertId::try_from(&cert)?;
         let issuer_cert_id = IssuerCertId::try_from(&cert)?;
@@ -367,6 +371,19 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
         );
 
         assert!(!cert.is_ca());
+    }
+
+    /// An untrusted certificate with an out-of-spec serial number length must
+    /// be rejected as invalid, and not panic.
+    #[test]
+    fn test_invalid_serial_number_len() {
+        let key = rcgen::KeyPair::generate().expect("generate key");
+        let mut params = rcgen::CertificateParams::default();
+        params.serial_number = Some(rcgen::SerialNumber::from_slice(&[0x42; 21]));
+        let cert = params.self_signed(&key).expect("generate cert");
+
+        let err = Certificate::from_der(cert.der().to_vec()).expect_err("must reject serial");
+        assert_matches::assert_matches!(err, InvalidDer::SerialNumber(e) if e.got_len() == 21);
     }
 
     #[test]
