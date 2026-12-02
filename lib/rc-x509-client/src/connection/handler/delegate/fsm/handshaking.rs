@@ -98,7 +98,8 @@ where
 
                 debug!(%connection_id, "connection handshake complete");
 
-                State::Active(self.into_state(Active::new(connection_id)))
+                let state = Active::new(connection_id, self.max_deferred_payload_bytes);
+                State::Active(self.into_state(state))
             }
 
             // The connection ID must have been established before a dispatch

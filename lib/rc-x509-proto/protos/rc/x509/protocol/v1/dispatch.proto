@@ -77,6 +77,12 @@ message DispatchResponse {
 
     // The dispatch handler exceeded the allowed maximum execution duration.
     DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT = 8;
+
+    // The client library has reached the maximum number of dispatch requests
+    // with deferred payload verification (pending resolution of a missing
+    // certificate) and cannot accept any more. The message will not be
+    // delivered.
+    DISPATCH_ERROR_DEFERRED_LIMIT_REACHED = 9;
   }
 
   oneof result {

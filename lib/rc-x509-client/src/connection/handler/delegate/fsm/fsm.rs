@@ -49,6 +49,9 @@ pub(crate) struct Fsm<S, V> {
     pub(super) verifier: V,
     /// The [`EndpointHostname`] passed to the verifier to enforce the DC pin.
     pub(super) endpoint_hostname: EndpointHostname,
+    /// The maximum total payload size (in bytes) of dispatch requests that may
+    /// be pending deferred verification once the connection is active.
+    pub(super) max_deferred_payload_bytes: usize,
 
     pub(super) state: S,
 }
@@ -70,6 +73,7 @@ where
             dispatch: self.dispatch,
             verifier: self.verifier,
             endpoint_hostname: self.endpoint_hostname,
+            max_deferred_payload_bytes: self.max_deferred_payload_bytes,
             state,
         }
     }
