@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use aws_lc_rs::digest::{Context, SHA256};
+use crate::crypto_backend::digest::{Context, SHA256};
 
 use crate::hash::{Digest, HashAlgo, IncrementalHashState, Sealed};
 
 /// The byte size of a [`Sha256`] hash.
-pub const SHA256_OUTPUT_LEN: usize = aws_lc_rs::digest::SHA256_OUTPUT_LEN;
+pub const SHA256_OUTPUT_LEN: usize = crate::crypto_backend::digest::SHA256_OUTPUT_LEN;
 
 /// A [`Digest`] type specialised for [`Sha256`].
 pub type Sha256Hash = Digest<SHA256_OUTPUT_LEN, Sha256>;
@@ -39,7 +39,7 @@ impl HashAlgo<SHA256_OUTPUT_LEN> for Sha256 {
 /// Incremental hash state.
 ///
 /// This type can only be constructed via [`IncrementalHashAlgo`].
-pub struct Sha256State(aws_lc_rs::digest::Context);
+pub struct Sha256State(crate::crypto_backend::digest::Context);
 
 impl std::fmt::Debug for Sha256State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -59,6 +59,8 @@ tokio = { version = "1.52.3", features = ["test-util"] }
 
 [features]
 test-capabilities = []
+# wasm32-unknown-unknown crypto backend (see WASM_CAPABILITIES_PLAN.md).
+web = ["rc-crypto/web", "rc-x509-trust/web"]
 fuzzing = ["dep:arbitrary", "rc-x509-trust/fuzzing", "rc-crypto/fuzzing"]
 default = ["fips"]
 fips = ["rc-x509-trust/fips", "rc-crypto/fips", "rc-x509-proto-helpers/fips"]

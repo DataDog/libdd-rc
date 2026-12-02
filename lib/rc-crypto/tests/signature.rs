@@ -16,6 +16,11 @@
 
 use std::sync::{Arc, LazyLock};
 
+// Randomness for serial numbers, via whichever crypto backend is enabled.
+#[cfg(feature = "web")]
+use ring::rand::{SecureRandom, SystemRandom};
+
+#[cfg(not(feature = "web"))]
 use aws_lc_rs::rand;
 use proptest::prelude::*;
 use rc_crypto::{
@@ -36,6 +41,9 @@ static TEST_ISSUER: LazyLock<Arc<CertifiedIssuer<'static, PrivateKey>>> = LazyLo
         .expect("invalid self-signed cert params");
 
     let mut sn = [0_u8; 16];
+    #[cfg(feature = "web")]
+    SystemRandom::new().fill(&mut sn).expect("rand available");
+    #[cfg(not(feature = "web"))]
     rand::fill(&mut sn).expect("rand available");
     params.serial_number = Some(SerialNumber::from_slice(&sn));
 
@@ -51,6 +59,9 @@ static TEST_CERT: LazyLock<Certificate> = LazyLock::new(|| {
         CertificateSigningRequestParams::from_pem(&csr.as_pem_string()).expect("invalid CSR");
 
     let mut sn = [0_u8; 16];
+    #[cfg(feature = "web")]
+    SystemRandom::new().fill(&mut sn).expect("rand available");
+    #[cfg(not(feature = "web"))]
     rand::fill(&mut sn).expect("rand available");
     tbs.params.serial_number = Some(SerialNumber::from_slice(&sn));
 

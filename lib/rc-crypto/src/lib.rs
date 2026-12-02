@@ -32,6 +32,19 @@
 #[cfg(test)]
 use criterion as _;
 
+/// The crypto backend in use: `aws_lc_rs` on native (FIPS or non-FIPS, per
+/// the `fips`/`non-fips` features) or `ring` for the web (`web` feature,
+/// targeting `wasm32-unknown-unknown`).
+///
+/// The two backends expose mirrored APIs for the operations this crate needs
+/// (SHA-256, ECDSA P-256 sign/verify, and system randomness), allowing the
+/// call sites to be backend-agnostic.
+#[cfg(not(feature = "web"))]
+pub(crate) use aws_lc_rs as crypto_backend;
+
+#[cfg(feature = "web")]
+pub(crate) use ring as crypto_backend;
+
 mod cached_string_repr;
 pub mod certificate;
 pub mod connection_id;

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 #[cfg(not(miri))]
-use aws_lc_rs::rand;
+use crate::crypto_backend::rand::{SecureRandom, SystemRandom};
 
 /// A "number used once" for ID generation.
 ///
@@ -26,14 +26,16 @@ impl Default for IdNonce {
     #[cfg(not(miri))]
     fn default() -> Self {
         let mut buf = [0u8; 16];
-        rand::fill(&mut buf).unwrap();
+        let rng = SystemRandom::new();
+        rng.fill(&mut buf).unwrap();
 
         assert_ne!(buf, [0u8; 16]);
 
         Self(buf)
     }
 
-    /// Miri cannot cross the FFI boundary into the C implementation of AWS-LC.
+    /// Miri cannot cross the FFI boundary into the C implementation of the
+    /// crypto backend.
     ///
     /// For the purposes of miri checks only, return a static nonce.
     #[cfg(miri)]

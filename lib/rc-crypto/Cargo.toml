@@ -26,7 +26,11 @@ workspace = true
 # No rc-x509-proto here; use rc-x509-proto-helpers to keep this crate decoupled.
 [dependencies]
 arbitrary = { version = "1", optional = true, features = ["derive"] }
-aws-lc-rs = { version = "1", default-features = false, features = ["alloc"] }
+# Crypto backends: aws-lc on native (FIPS / non-FIPS), or ring for the
+# web (wasm32-unknown-unknown) where aws-lc-sys cannot build. Enabled via
+# the fips / non-fips / web features; see src/lib.rs `crypto_backend`.
+aws-lc-rs = { version = "1", default-features = false, features = ["alloc"], optional = true }
+ring = { version = "0.17", default-features = false, features = ["alloc"], optional = true }
 bytes = "1"
 thiserror = "2"
 valuable = { version = "0.1", features = ["derive"] }
@@ -51,8 +55,29 @@ rc-x509-test-helpers = { path = "../rc-x509-test-helpers", version = "0.1.1" }
 
 [features]
 default = ["fips"]
-fips = ["aws-lc-rs/fips", "rcgen/aws_lc_rs", "rcgen/fips", "x509-parser/verify-aws"]
-non-fips = ["aws-lc-rs/non-fips", "rcgen/aws_lc_rs", "x509-parser/verify-aws"]
+fips = [
+    "dep:aws-lc-rs",
+    "aws-lc-rs/fips",
+    "rcgen/aws_lc_rs",
+    "rcgen/fips",
+    "x509-parser/verify-aws",
+]
+non-fips = [
+    "dep:aws-lc-rs",
+    "aws-lc-rs/non-fips",
+    "rcgen/aws_lc_rs",
+    "x509-parser/verify-aws",
+]
+# wasm32-unknown-unknown backend: ring everywhere (aws-lc-sys cannot target
+# wasm32-unknown-unknown). Never FIPS.
+# Enables ring's wasm32-unknown-unknown support (getrandom via
+# wasm-bindgen / the host's crypto.getRandomValues).
+web = [
+    "dep:ring",
+    "ring/wasm32_unknown_unknown_js",
+    "rcgen/ring",
+    "x509-parser/verify",
+]
 fuzzing = ["dep:arbitrary"]
 
 # Flags specifically required for dd-source compatibility, with default=false.

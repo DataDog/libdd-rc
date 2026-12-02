@@ -16,9 +16,15 @@ use rc_crypto::certificate::Certificate;
 use rustls_pki_types::{CertificateDer, SignatureVerificationAlgorithm, UnixTime};
 use thiserror::Error;
 use tracing::debug;
-use webpki::{
-    ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage, anchor_from_trusted_cert, aws_lc_rs,
-};
+use webpki::{ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage, anchor_from_trusted_cert};
+
+// The webpki verification-algorithm provider: aws-lc on native (FIPS or
+// not, per the feature selection), ring for the web.
+#[cfg(not(feature = "web"))]
+use webpki::aws_lc_rs as signature_algorithms;
+
+#[cfg(feature = "web")]
+use webpki::ring as signature_algorithms;
 
 use crate::{
     AsLogValue, cert::UntrustedCert, chain::UntrustedChain, endpoint_hostname::EndpointHostname,
@@ -27,24 +33,46 @@ use crate::{
 /// Signature algorithms that are accepted when validating the signatures within
 /// a certificate.
 static ALLOWED_SIGNATURE_ALGORITHMS: &[&dyn SignatureVerificationAlgorithm] = &[
-    aws_lc_rs::ECDSA_P256_SHA256,
-    aws_lc_rs::ECDSA_P256_SHA384,
-    aws_lc_rs::ECDSA_P256_SHA512,
-    aws_lc_rs::ECDSA_P384_SHA256,
-    aws_lc_rs::ECDSA_P384_SHA384,
-    aws_lc_rs::ECDSA_P384_SHA512,
-    aws_lc_rs::ECDSA_P521_SHA256,
-    aws_lc_rs::ECDSA_P521_SHA384,
-    aws_lc_rs::ECDSA_P521_SHA512,
-    aws_lc_rs::ED25519,
-    aws_lc_rs::RSA_PKCS1_2048_8192_SHA256,
-    aws_lc_rs::RSA_PKCS1_2048_8192_SHA384,
-    aws_lc_rs::RSA_PKCS1_2048_8192_SHA512,
-    aws_lc_rs::RSA_PKCS1_2048_8192_SHA256_ABSENT_PARAMS,
-    aws_lc_rs::RSA_PKCS1_2048_8192_SHA384_ABSENT_PARAMS,
-    aws_lc_rs::RSA_PKCS1_2048_8192_SHA512_ABSENT_PARAMS,
-    aws_lc_rs::RSA_PKCS1_3072_8192_SHA384,
+    signature_algorithms::ECDSA_P256_SHA256,
+    signature_algorithms::ECDSA_P256_SHA384,
+    // ring (the web backend) supports neither SHA-512 ECDSA nor P-521.
+    #[cfg(not(feature = "web"))]
+    signature_algorithms::ECDSA_P256_SHA512,
+    signature_algorithms::ECDSA_P384_SHA256,
+    signature_algorithms::ECDSA_P384_SHA384,
+    #[cfg(not(feature = "web"))]
+    signature_algorithms::ECDSA_P384_SHA512,
+    #[cfg(not(feature = "web"))]
+    signature_algorithms::ECDSA_P521_SHA256,
+    #[cfg(not(feature = "web"))]
+    signature_algorithms::ECDSA_P521_SHA384,
+    #[cfg(not(feature = "web"))]
+    signature_algorithms::ECDSA_P521_SHA512,
+    signature_algorithms::ED25519,
+    signature_algorithms::RSA_PKCS1_2048_8192_SHA256,
+    signature_algorithms::RSA_PKCS1_2048_8192_SHA384,
+    signature_algorithms::RSA_PKCS1_2048_8192_SHA512,
+    signature_algorithms::RSA_PKCS1_2048_8192_SHA256_ABSENT_PARAMS,
+    signature_algorithms::RSA_PKCS1_2048_8192_SHA384_ABSENT_PARAMS,
+    signature_algorithms::RSA_PKCS1_2048_8192_SHA512_ABSENT_PARAMS,
+    signature_algorithms::RSA_PKCS1_3072_8192_SHA384,
 ];
+
+/// The current time, for certificate validity checks.
+///
+/// `rustls_pki_types::UnixTime::now()` relies on the standard-library system
+/// clock, which is unimplemented on `wasm32-unknown-unknown`; there, the host
+/// wall clock (JS `Date.now`) is read via wasm-bindgen instead.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn now() -> UnixTime {
+    UnixTime::now()
+}
+
+#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+fn now() -> UnixTime {
+    let ms = js_sys::Date::now();
+    UnixTime::since_unix_epoch(std::time::Duration::from_millis(ms.max(0.0) as u64))
+}
 
 /// codeSigning EKU OID (1.3.6.1.5.5.7.3.3) encoded as DER OID value bytes.
 ///
@@ -421,7 +449,7 @@ pub(crate) fn verify_chain<'a>(
         ALLOWED_SIGNATURE_ALGORITHMS,
         &[anchor],
         &intermediates,
-        UnixTime::now(),
+        now(),
         eku_policy,
         None,
         None,
