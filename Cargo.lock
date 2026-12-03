@@ -1819,6 +1819,7 @@ dependencies = [
  "futures",
  "js-sys",
  "libdd-capabilities",
+ "rc-crypto",
  "rc-x509-client",
  "rc-x509-proto",
  "tokio",

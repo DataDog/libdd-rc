@@ -20,12 +20,14 @@ use futures::{Stream, StreamExt};
 use libdd_capabilities::{
     ClockCapability, ExecutorCapability, MaybeSend, MaybeSync, SleepCapability, TaskHandle,
 };
+use rc_crypto::connection_id::ConnectionId;
 use rc_x509_roots::{R1, R2};
 use rc_x509_trust::trust_store::{DefaultCertCache as CertCache, TrustStore};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info};
 
 use tokio::pin;
+use tokio::sync::watch;
 
 use crate::{
     ShutdownSignal,
@@ -103,6 +105,11 @@ pub struct Main<V, C> {
     /// tokio-backed; a single-threaded wasm host supplies event-loop-backed
     /// implementations instead.
     capabilities: C,
+
+    /// Optional watcher notified with the active connection ID when a
+    /// connection completes its handshake, and reset to `None` on
+    /// disconnect or shutdown (mirrors upstream PR #401).
+    connection_id_tx: Option<watch::Sender<Option<ConnectionId>>>,
 }
 
 impl<C> Main<TrustStore<2, CertCache>, C> {
@@ -121,11 +128,21 @@ impl<C> Main<TrustStore<2, CertCache>, C> {
             verifier,
             max_deferred_payload_bytes: DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
             capabilities,
+            connection_id_tx: None,
         }
     }
 }
 
 impl<V, C> Main<V, C> {
+    /// Attach a watch channel that publishes the active [`ConnectionId`]
+    /// once the handshake completes, and resets it to `None` on disconnect
+    /// or shutdown (mirrors upstream PR #401).
+    pub fn with_connection_id_watcher(mut self) -> (Self, watch::Receiver<Option<ConnectionId>>) {
+        let (tx, rx) = watch::channel(None);
+        self.connection_id_tx = Some(tx);
+        (self, rx)
+    }
+
     /// Replace the signature verifier with `v`, reducing the security of this
     /// client to whatever `v` enforces.
     ///
@@ -139,6 +156,7 @@ impl<V, C> Main<V, C> {
             verifier: v,
             max_deferred_payload_bytes: self.max_deferred_payload_bytes,
             capabilities: self.capabilities,
+            connection_id_tx: self.connection_id_tx,
         }
     }
 
@@ -180,6 +198,7 @@ where
             verifier,
             max_deferred_payload_bytes,
             capabilities,
+            connection_id_tx,
         } = self;
         let verifier = Arc::new(verifier);
 
@@ -195,6 +214,7 @@ where
             verifier,
             max_deferred_payload_bytes,
             capabilities.clone(),
+            connection_id_tx,
         ));
 
         // Wait forever for the shutdown signal.
@@ -231,6 +251,7 @@ async fn handle_connection_events<IO, V, C>(
     verifier: Arc<V>,
     max_deferred_payload_bytes: usize,
     capabilities: C,
+    connection_id_tx: Option<watch::Sender<Option<ConnectionId>>>,
 ) where
     IO: Connection,
     V: AttestationVerifier + 'static,
@@ -250,6 +271,9 @@ async fn handle_connection_events<IO, V, C>(
             v = incoming.next() => v,
             _ = shutdown.wait_for_shutdown() => {
                 debug!("gracefully stopping connection event handler");
+                if let Some(tx) = &connection_id_tx {
+                    tx.send_replace(None);
+                }
                 if let Some(v) = active_conn.take() {
                     v.stop().await;
                 }
@@ -261,6 +285,9 @@ async fn handle_connection_events<IO, V, C>(
             Some(v) => v,
             None => {
                 debug!("connection event stream closed");
+                if let Some(tx) = &connection_id_tx {
+                    tx.send_replace(None);
+                }
                 if let Some(v) = active_conn.take() {
                     v.stop().await;
                 }
@@ -280,7 +307,7 @@ async fn handle_connection_events<IO, V, C>(
 
                 let stop = shutdown.child_token();
                 let dispatch_stream = dispatch.take_recv_stream().expect("first call");
-                let delegate = MessageDelegate::new(
+                let delegate = MessageDelegate::new_with_connection_id_tx(
                     stop.clone(),
                     Arc::clone(&instance_state),
                     dispatch,
@@ -289,6 +316,7 @@ async fn handle_connection_events<IO, V, C>(
                     Arc::clone(&verifier),
                     max_deferred_payload_bytes,
                     capabilities.clone(),
+                    connection_id_tx.clone(),
                 );
                 let conn = ConnectionActor::new(
                     io,
@@ -306,6 +334,9 @@ async fn handle_connection_events<IO, V, C>(
                 }
             }
             ConnectionEvent::Disconnected => {
+                if let Some(tx) = &connection_id_tx {
+                    tx.send_replace(None);
+                }
                 if let Some(v) = active_conn.take() {
                     v.stop().await;
                 }

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@bytecodealliance/preview2-shim": "^0.32.0"
+    "@bytecodealliance/preview2-shim": "^0.32.0",
+    "protobufjs": "^8.8.1"
   }
 }

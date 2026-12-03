@@ -14,11 +14,14 @@
 
 use std::{fmt::Debug, sync::Arc};
 
+use rc_crypto::connection_id::ConnectionId;
 use rc_x509_trust::{EndpointHostname, cert::UntrustedCertBytes};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, trace, warn};
 
 use libdd_capabilities::SleepCapability;
+
+use tokio::sync::watch;
 
 use crate::{
     codec::{ClientToServer, ProtocolError},
@@ -54,6 +57,10 @@ pub(crate) struct Fsm<S, V, C> {
     pub(super) verifier: V,
     /// The [`EndpointHostname`] passed to the verifier to enforce the DC pin.
     pub(super) endpoint_hostname: EndpointHostname,
+
+    /// Optional watcher notified with the [`ConnectionId`] when a connection
+    /// completes its handshake (mirrors upstream PR #401).
+    pub(super) connection_id_tx: Option<watch::Sender<Option<ConnectionId>>>,
     /// The maximum total payload size (in bytes) of dispatch requests that may
     /// be pending deferred verification once the connection is active.
     pub(super) max_deferred_payload_bytes: usize,
@@ -79,6 +86,7 @@ where
             sleep: self.sleep,
             verifier: self.verifier,
             endpoint_hostname: self.endpoint_hostname,
+            connection_id_tx: self.connection_id_tx,
             max_deferred_payload_bytes: self.max_deferred_payload_bytes,
             state,
         }

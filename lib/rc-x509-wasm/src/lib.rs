@@ -73,35 +73,10 @@ pub use io::WasmIo;
 /// feature; the wasm-bindgen adapter above stays the interface of the
 /// wasm32-unknown-unknown build. Layout and constraints follow the
 /// libdatadog remote-config component POC (libdatadog worktree ban-wit).
+
+/// Component-Model export surface: the datadog:x509/client interface from
+/// wit/rc-x509.wit, compiled for wasm32-wasip2 with the component cargo
+/// feature (see src/component/). The wasm-bindgen adapter above stays the
+/// interface of the wasm32-unknown-unknown build.
 #[cfg(feature = "component")]
-mod component {
-    mod bindings {
-        use super::ComponentApi;
-
-        wit_bindgen::generate!({
-            path: "wit",
-            with: {
-                "wasi:random/random@0.2.0": generate,
-                "wasi:clocks/monotonic-clock@0.2.0": generate,
-                "wasi:io/poll@0.2.0": generate,
-            },
-        });
-        export!(ComponentApi);
-    }
-
-    use bindings::exports::datadog::x509::client as wit;
-
-    /// W0 spike: prove the pipeline (wasip2 component build, WASI-only import
-    /// check, jco transpile, host call). The real client wiring — the pump
-    /// executor and the full inverted event protocol — lands in W1.
-    struct ComponentApi;
-
-    impl wit::Guest for ComponentApi {
-        fn create(options: wit::Options) -> u32 {
-            // Reported through tracing on the wasm-bindgen build; for the
-            // component spike the guest stays silent (no subscriber here).
-            let _ = (options.app_name, options.app_version);
-            1
-        }
-    }
-}
+mod component;

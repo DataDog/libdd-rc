@@ -28,6 +28,7 @@ crate-type = ["cdylib", "lib"]
 # TODO: track the libdd-capabilities rev (see rc-x509-client) until published.
 libdd-capabilities = { git = "https://github.com/DataDog/libdatadog.git", rev = "c77c4db85" }
 rc-x509-client = { path = "../rc-x509-client", default-features = false, features = ["web"] }
+rc-crypto.workspace = true
 rc-x509-proto.workspace = true
 
 futures = "0.3"
