@@ -80,6 +80,19 @@ const JIFF_MAX: i64 = 253_402_207_200;
 
 /// Loads a certificate. `Err` means that libdd-rc cannot load it.
 pub fn parse(der: &[u8]) -> R<Cert<'_>> {
+    load(der, false)
+}
+
+/// Loads a trust anchor: the rules of [`parse`], but the authorityKeyIdentifier
+/// can be absent (RFC 5280 4.2.1.1 lets a self-signed root omit it, and webpki
+/// does not use it). The SKI is still required: the chain walk finds the root
+/// by its SKI. libdd-rc (`rc-crypto` `Certificate`) rejects such a root; this is
+/// a difference from libdd-rc on purpose, for roots only.
+pub fn parse_anchor(der: &[u8]) -> R<Cert<'_>> {
+    load(der, true)
+}
+
+fn load(der: &[u8], anchor: bool) -> R<Cert<'_>> {
     let mut deferred = None;
     let mut defer = |k: Kind| {
         if deferred.is_none() {
@@ -233,7 +246,7 @@ pub fn parse(der: &[u8]) -> R<Cert<'_>> {
     t.end()?;
 
     let ok = |k: &[u8]| (MIN_KEY_ID..=MAX_KEY_ID).contains(&k.len());
-    if !ok(cert.ski) || !ok(cert.aki) {
+    if !ok(cert.ski) || !(ok(cert.aki) || anchor && cert.aki.is_empty()) {
         return Err(Kind::CertMalformed);
     }
     cert.deferred = deferred;

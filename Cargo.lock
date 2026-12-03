@@ -1733,6 +1733,7 @@ dependencies = [
  "rc-x509-roots",
  "rc-x509-test-helpers",
  "rc-x509-trust",
+ "rcgen",
  "rustls-pki-types",
  "rustls-webpki",
 ]

@@ -40,6 +40,8 @@ rustls-webpki = { version = "0.103.16", default-features = false }
 
 [dev-dependencies]
 proptest = "1.11.0"
+# Certificates that rc-x509-test-helpers cannot make (a root without AKI).
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }
 
 [features]
 default = ["fips"]

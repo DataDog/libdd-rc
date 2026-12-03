@@ -73,9 +73,20 @@ device: no 32-bit system image is installed.
 - The production roots R1 and R2 (`lib/rc-x509-roots`) have AKI = SKI, so
   this does not reject them.
 - A test root without AKI (Dom's test chain of 2026-12-03, SHA-256
-  `ea20c429…`) is rejected by option A and accepted by the native SDK
-  verifiers and the edge. Reissue such a root with AKI = SKI, or decide in
-  the FFE profile whether to allow it.
+  `ea20c429…`) was rejected by option A and accepted by the native SDK
+  verifiers and the edge.
+- Fixed: option A now accepts a trusted root without AKI
+  (`cert::parse_anchor`). It still needs an SKI. libdd-rc rejects such a
+  root, so this is a difference from libdd-rc on purpose, for roots only.
+  On the rc-detached corpus the verdicts do not change (0 differences). One
+  error kind changes: `limbo/webpki__aki__root-with-aki-missing-keyidentifier`
+  is still a reject, now with `ChainVerify:RequiredEKU`.
+- The same issue is in the corpus at ffe-system-test-data `69afe5b`:
+  `response-signing/v1` has 9 anchors with an SKI and no AKI (Synthetic
+  Attestation Root A, B and EKU), and `rc-detached/ffe-v1` has the
+  Synthetic Attestation Root R1 (2 variants). The fix covers them. Two v1
+  anchors have no extensions at all (SYNTHETIC ISOLATED ROOT, SYNTHETIC
+  NESTED DER ROOT): option A finds a root by its SKI, so it cannot use them.
 - With a root reissued with AKI = SKI, the E2E harness gives the expected
   results: a valid case accepts, one changed byte gives `Signature`, another
   hostname gives `ChainVerify:LeafNameMismatch`, another root gives

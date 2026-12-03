@@ -23,20 +23,22 @@ use webpki::{EndEntityCert, Error, KeyUsage};
 const EKU_CODE_SIGNING: &[u8] = &[43, 6, 1, 5, 5, 7, 3, 3];
 const MAX_INTERMEDIATES: usize = 6;
 
-/// Finds the DER of the certificate with this SKI. `first`: the first match wins
-/// (libdd-rc `RootSet`), else the last (the cache replaces on insert).
-fn find<'a>(
-    s: &impl CertSource<'a>,
-    ski: &[u8],
-    first: bool,
-) -> Option<(&'a [u8], cert::Cert<'a>)> {
+/// Finds the DER of the certificate with this SKI. Roots: the first match wins
+/// (libdd-rc `RootSet`), and a root can have no AKI ([`cert::parse_anchor`]).
+/// Other certificates: the last match wins (the cache replaces on insert).
+fn find<'a>(s: &impl CertSource<'a>, ski: &[u8], root: bool) -> Option<(&'a [u8], cert::Cert<'a>)> {
+    let load = if root {
+        cert::parse_anchor
+    } else {
+        cert::parse
+    };
     let mut found = None;
     s.for_each(&mut |d| {
-        if let Ok(c) = cert::parse(d)
+        if let Ok(c) = load(d)
             && c.ski == ski
         {
             found = Some((d, c));
-            return !first;
+            return !root;
         }
         true
     });
@@ -92,7 +94,7 @@ pub fn verify<'a>(
     algs: &[&dyn SignatureVerificationAlgorithm],
     payload_ok: &mut PayloadVerify<'_>,
 ) -> Kind {
-    if !roots.for_each(&mut |d| cert::parse(d).is_ok()) {
+    if !roots.for_each(&mut |d| cert::parse_anchor(d).is_ok()) {
         return Kind::SetupRootRejected;
     }
     let Some(name) = core::str::from_utf8(hostname)

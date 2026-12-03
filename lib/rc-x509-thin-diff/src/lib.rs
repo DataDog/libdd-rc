@@ -40,9 +40,11 @@ use rc_x509_trust::{
 };
 use rustls_pki_types::SignatureVerificationAlgorithm;
 
-// A dev-dependency of the integration tests only.
+// Dev-dependencies of the integration tests only.
 #[cfg(test)]
 use proptest as _;
+#[cfg(test)]
+use rcgen as _;
 
 // Used through `ddrc_webpki_capi::ddrc_webpki_verify` and by the tests.
 

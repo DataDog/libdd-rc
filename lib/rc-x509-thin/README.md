@@ -206,10 +206,17 @@ each value to their FFE reason and rule code.
 | 16 | `CHAIN_WALK_LIMITS` | A webpki budget is used up: signature checks, path build calls, path depth or name-constraint comparisons. | webpki. |
 | 17 | `SIGNATURE` | The payload signature is not valid for the leaf key. | Host callback. |
 | 18 | `INVALID_ARGUMENT` | A bad argument at the entry point: a NULL pointer with a nonzero length, a NULL Java array, or a clock outside 0 to 253,402,300,799 s. | Entry point. |
-| 19 | `SETUP_ROOT_REJECTED` | A trusted root does not load, or webpki cannot use it as a trust anchor. A root needs an SKI and an AKI (the libdd-rc invariant). | Setup. |
+| 19 | `SETUP_ROOT_REJECTED` | A trusted root does not load, or webpki cannot use it as a trust anchor. A root needs an SKI. Its AKI can be absent (see below). | Setup. |
 | 20 | `SETUP_HOSTNAME` | The hostname is not a valid DNS name or IP address. | Setup. |
 | 21 | `INTERNAL_ERROR` | The verifier panicked. The panic does not cross the entry point. | Entry point (panic boundary). |
 | 22 | `CALLBACK_MISSING` | The C callback is NULL, or the Java method `p256Verify` is not found (for example, R8 removed it). | Entry point. |
+
+**One difference from libdd-rc on purpose:** a trusted root without an
+authorityKeyIdentifier is accepted (RFC 5280 4.2.1.1 lets a self-signed root
+omit it, and webpki accepts it). libdd-rc rejects such a root, because
+`rc-crypto` `Certificate` needs an AKI. Every certificate below the root still
+needs an SKI and an AKI, as in libdd-rc. The hand port (`ddrc-thin::verify`)
+keeps the libdd-rc rule. `tests/root_without_aki.rs` checks this difference.
 
 The order of the checks is: entry point arguments, setup, envelope, leaf,
 chain walk, webpki chain rules, hostname, payload signature. The first check
