@@ -1,9 +1,49 @@
+# Copyright 2026-Present Datadog, Inc.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
 [workspace]
 members = ["core", "jni", "capi", "adapter", "webpki"]
 # Own workspaces: the adapter turns on webpki aws-lc-rs and alloc, and the
 # size crates must not get the features of the other members.
 exclude = ["webpki-adapter", "size"]
 resolver = "3"
+
+# The lints of the libdd-rc workspace (root Cargo.toml).
+[workspace.lints.clippy]
+clone_on_ref_ptr = "warn"  # A ref +1 is not the same as a deep copy
+future_not_send = "warn"   # Required for multithreaded runtimes
+dbg_macro = "warn"         # Used for debugging, should not be in committed code
+todo = "warn"              # Should not be in committed code - use unreachable!("reason")
+module_inception = "allow" # Tidy, self-contained modules if there's flat public path.
+
+field_reassign_with_default = "allow"      # Default values, plus a field override.
+default_constructed_unit_structs = "allow" # Unit structs do not appear as values.
+
+[workspace.lints.rustdoc]
+private_intra_doc_links = "allow" # Code comments that link to non-pub items.
+
+[workspace.lints.rust]
+unsafe_code = "warn"                   # Contained to FFI crate with explicit allow only
+missing_docs = "warn"                  # We should document our code for humans.
+unreachable_pub = "warn"               # Visibility is part of communicating with humans
+missing_debug_implementations = "warn" # Frequently used bound on data structures
+unused_crate_dependencies = "warn"     # Warn for unused dependencies
+
+# `cfg(fuzzing)` is used by cargo fuzz - do not warn about it.
+#
+# `cfg(tracing_unstable)` optionally enables structured `valuable` log fields.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", "cfg(tracing_unstable)"] }
 
 # The size profile: opt-level z, fat LTO, one codegen unit, abort, strip.
 [profile.release-small]

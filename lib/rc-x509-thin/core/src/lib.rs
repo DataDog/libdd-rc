@@ -1,3 +1,17 @@
+// Copyright 2026-Present Datadog, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! `ddrc-thin`: a verify core for RC detached signatures.
 //!
 //! It implements libdd-rc `rc_x509_trust::TrustStore::verify` (commit
@@ -119,7 +133,13 @@ pub trait Crypto {
     /// 32-byte key for Ed25519, an RSAPublicKey for RSA. ECDSA signatures are
     /// ASN.1 DER. Returns false for a bad key or a bad signature encoding, and
     /// for an algorithm that the implementation does not support.
-    fn verify(&mut self, alg: Algorithm, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool;
+    fn verify(
+        &mut self,
+        alg: Algorithm,
+        public_key: &[u8],
+        message: &[u8],
+        signature: &[u8],
+    ) -> bool;
 
     /// The mobile policy (`mobile-p256` profile of the rc-detached corpus): each
     /// certificate on the path below the root (the leaf and each intermediate)
@@ -155,7 +175,9 @@ impl<'a> CertSource<'a> for CertList<'a> {
     fn for_each(&self, f: &mut dyn FnMut(&'a [u8]) -> bool) -> bool {
         let mut b = self.0;
         while let Some((n, rest)) = b.split_first_chunk::<4>() {
-            let Some((d, rest)) = rest.split_at_checked(u32::from_le_bytes(*n) as usize) else { return false };
+            let Some((d, rest)) = rest.split_at_checked(u32::from_le_bytes(*n) as usize) else {
+                return false;
+            };
             if !f(d) {
                 return false;
             }
@@ -182,10 +204,10 @@ impl<'a> CertSource<'a> for Slices<'a> {
 fn find_in<'a>(s: &impl CertSource<'a>, ski: &[u8]) -> Option<Cert<'a>> {
     let mut found = None;
     s.for_each(&mut |d| {
-        if let Ok(c) = cert::parse(d) {
-            if c.ski == ski {
-                found = Some(c);
-            }
+        if let Ok(c) = cert::parse(d)
+            && c.ski == ski
+        {
+            found = Some(c);
         }
         true
     });
@@ -249,10 +271,16 @@ pub fn check_setup<'a>(roots: &impl CertSource<'a>, hostname: &[u8]) -> R<()> {
 /// `Signature` and `CertId` length rules.
 pub fn decode_envelope(b: &[u8]) -> R<Envelope<'_>> {
     let (id, sig) = prost_decode(b).ok_or(Kind::MalformedEnvelope)?;
-    if sig.is_empty() || sig.len() > MAX_SIGNATURE || !(cert::MIN_KEY_ID..=cert::MAX_KEY_ID).contains(&id.len()) {
+    if sig.is_empty()
+        || sig.len() > MAX_SIGNATURE
+        || !(cert::MIN_KEY_ID..=cert::MAX_KEY_ID).contains(&id.len())
+    {
         return Err(Kind::MalformedEnvelope);
     }
-    Ok(Envelope { cert_id: id, signature: sig })
+    Ok(Envelope {
+        cert_id: id,
+        signature: sig,
+    })
 }
 
 /// libdd-rc `TrustStore::verify`.
@@ -289,7 +317,10 @@ pub fn verify_detached<'a>(
     for (i, c) in path.iter().enumerate() {
         // webpki `verify_cert.rs`: an issuer with the same SPKI and subject as a
         // certificate below it on the path is not a candidate.
-        if path[..i].iter().any(|p| p.spki == c.spki && p.subject == c.subject) {
+        if path[..i]
+            .iter()
+            .any(|p| p.spki == c.spki && p.subject == c.subject)
+        {
             return Err(Kind::ChainBuildingMismatch);
         }
         if let Some(k) = c.deferred {
@@ -349,7 +380,9 @@ pub fn verify_detached<'a>(
     for k in 0..len {
         // The issuers from the root down: root, path[len-1], ..., path[1].
         let ca = if k == 0 { &root } else { &path[len - k] };
-        let Some(nc) = ca.name_constraints else { continue };
+        let Some(nc) = ca.name_constraints else {
+            continue;
+        };
         let (permitted, excluded) = cert::name_constraints(nc)?;
         for c in &path[..len - k] {
             let san = match c.san {
@@ -382,7 +415,8 @@ pub fn verify_detached<'a>(
             pinned |= n.tag == cert::GN_IP && n.val == &a[..len];
             continue;
         }
-        pinned |= n.tag == cert::GN_DNS && dns::matches(n.val, hostname, dns::Role::Reference) == Some(true);
+        pinned |= n.tag == cert::GN_DNS
+            && dns::matches(n.val, hostname, dns::Role::Reference) == Some(true);
     }
     if !pinned {
         return Err(Kind::LeafNameMismatch);
@@ -395,7 +429,9 @@ pub fn verify_detached<'a>(
     if crypto.p256_only() {
         let oids = |alg: &[u8], want: &[&[u8]]| {
             let mut r = Reader::lenient(alg);
-            want.iter().all(|w| r.read(der::OID).is_ok_and(|o| o.val == *w)) && r.at_end()
+            want.iter()
+                .all(|w| r.read(der::OID).is_ok_and(|o| o.val == *w))
+                && r.at_end()
         };
         let key_ok = |spki: &[u8]| {
             der::lsingle(spki, der::SEQUENCE)
@@ -404,7 +440,11 @@ pub fn verify_detached<'a>(
                 .is_some_and(|a| oids(a.val, &[&EC_P256[2..9], &EC_P256[11..]]))
         };
         for (i, c) in path.iter().enumerate() {
-            let issuer = if i + 1 < len { path[i + 1].spki } else { root.spki };
+            let issuer = if i + 1 < len {
+                path[i + 1].spki
+            } else {
+                root.spki
+            };
             if !oids(c.sig_alg, &[&ECDSA_SHA256[2..]]) || !key_ok(issuer) {
                 return Err(Kind::Unsupported);
             }
@@ -420,7 +460,9 @@ pub fn verify_detached<'a>(
 
 /// The algorithms: (algorithm, public key AlgorithmIdentifier content,
 /// signature AlgorithmIdentifier content), in the libdd-rc order.
-const EC_P256: &[u8] = &[6, 7, 42, 134, 72, 206, 61, 2, 1, 6, 8, 42, 134, 72, 206, 61, 3, 1, 7];
+const EC_P256: &[u8] = &[
+    6, 7, 42, 134, 72, 206, 61, 2, 1, 6, 8, 42, 134, 72, 206, 61, 3, 1, 7,
+];
 const ECDSA_SHA256: &[u8] = &[6, 8, 42, 134, 72, 206, 61, 4, 3, 2];
 #[cfg(feature = "all-algs")]
 mod algs {
@@ -438,7 +480,8 @@ mod algs {
 use algs::*;
 
 #[cfg(not(feature = "all-algs"))]
-const ALGORITHMS: &[(Algorithm, &[u8], &[u8])] = &[(Algorithm::EcdsaP256Sha256, EC_P256, ECDSA_SHA256)];
+const ALGORITHMS: &[(Algorithm, &[u8], &[u8])] =
+    &[(Algorithm::EcdsaP256Sha256, EC_P256, ECDSA_SHA256)];
 #[cfg(feature = "all-algs")]
 const ALGORITHMS: &[(Algorithm, &[u8], &[u8])] = &[
     (Algorithm::EcdsaP256Sha256, EC_P256, ECDSA_SHA256),
@@ -471,13 +514,23 @@ fn check_signature(issuer_spki: &[u8], c: &Cert, crypto: &mut impl Crypto) -> R<
     s.end()?;
     for &(alg, pk, sg) in ALGORITHMS {
         if sg == c.sig_alg && pk == key_alg {
-            return if crypto.verify(alg, key, c.tbs, c.sig) { Ok(()) } else { Err(Kind::CertSignatureInvalid) };
+            return if crypto.verify(alg, key, c.tbs, c.sig) {
+                Ok(())
+            } else {
+                Err(Kind::CertSignatureInvalid)
+            };
         }
     }
     Err(Kind::Unsupported)
 }
 
-fn conforms(tag: u8, name: &[u8], permitted: Option<&[u8]>, excluded: Option<&[u8]>, budget: &mut u32) -> R<()> {
+fn conforms(
+    tag: u8,
+    name: &[u8],
+    permitted: Option<&[u8]>,
+    excluded: Option<&[u8]>,
+    budget: &mut u32,
+) -> R<()> {
     for (is_permitted, subtrees) in [(true, permitted), (false, excluded)] {
         let Some(subtrees) = subtrees else { continue };
         let mut r = Reader::new(subtrees);
@@ -492,7 +545,11 @@ fn conforms(tag: u8, name: &[u8], permitted: Option<&[u8]>, excluded: Option<&[u
             }
             let m = match tag {
                 cert::GN_DNS => {
-                    let role = if is_permitted { dns::Role::Permitted } else { dns::Role::Excluded };
+                    let role = if is_permitted {
+                        dns::Role::Permitted
+                    } else {
+                        dns::Role::Excluded
+                    };
                     dns::matches(name, base.val, role).ok_or(Kind::CertMalformed)?
                 }
                 #[cfg(feature = "ip-hosts")]
@@ -569,15 +626,13 @@ fn skip(b: &mut &[u8], field: u64, wire: u64, depth: u32) -> Option<()> {
         2 => {
             bytes(b)?;
         }
-        3 => {
-            loop {
-                let (f, w) = key(b)?;
-                if w == 4 {
-                    return if f == field { Some(()) } else { None };
-                }
-                skip(b, f, w, depth + 1)?;
+        3 => loop {
+            let (f, w) = key(b)?;
+            if w == 4 {
+                return if f == field { Some(()) } else { None };
             }
-        }
+            skip(b, f, w, depth + 1)?;
+        },
         _ => return None,
     }
     Some(())

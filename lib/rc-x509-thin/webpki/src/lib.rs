@@ -25,14 +25,18 @@ const MAX_INTERMEDIATES: usize = 6;
 
 /// Finds the DER of the certificate with this SKI. `first`: the first match wins
 /// (libdd-rc `RootSet`), else the last (the cache replaces on insert).
-fn find<'a>(s: &impl CertSource<'a>, ski: &[u8], first: bool) -> Option<(&'a [u8], cert::Cert<'a>)> {
+fn find<'a>(
+    s: &impl CertSource<'a>,
+    ski: &[u8],
+    first: bool,
+) -> Option<(&'a [u8], cert::Cert<'a>)> {
     let mut found = None;
     s.for_each(&mut |d| {
-        if let Ok(c) = cert::parse(d) {
-            if c.ski == ski {
-                found = Some((d, c));
-                return !first;
-            }
+        if let Ok(c) = cert::parse(d)
+            && c.ski == ski
+        {
+            found = Some((d, c));
+            return !first;
         }
         true
     });
@@ -71,6 +75,11 @@ fn map(e: Error) -> Kind {
     }
 }
 
+/// The payload signature check: `(leaf key bits, payload, signature) -> valid`.
+/// The key is an uncompressed SEC1 P-256 point and the signature is ASN.1 DER
+/// (ECDSA P-256 with SHA-256), as libdd-rc `rc-crypto` uses.
+pub type PayloadVerify<'a> = dyn FnMut(&[u8], &[u8], &[u8]) -> bool + 'a;
+
 /// The libdd-rc order: setup (roots, hostname), envelope, leaf, chain, webpki, payload.
 #[allow(clippy::too_many_arguments)]
 pub fn verify<'a>(
@@ -81,19 +90,24 @@ pub fn verify<'a>(
     payload: &[u8],
     envelope: &[u8],
     algs: &[&dyn SignatureVerificationAlgorithm],
-    payload_ok: &mut dyn FnMut(&[u8], &[u8], &[u8]) -> bool,
+    payload_ok: &mut PayloadVerify<'_>,
 ) -> Kind {
     if !roots.for_each(&mut |d| cert::parse(d).is_ok()) {
         return Kind::SetupRootRejected;
     }
-    let Some(name) = core::str::from_utf8(hostname).ok().and_then(|h| ServerName::try_from(h).ok()) else {
+    let Some(name) = core::str::from_utf8(hostname)
+        .ok()
+        .and_then(|h| ServerName::try_from(h).ok())
+    else {
         return Kind::SetupHostname;
     };
     let env = match ddrc_thin::decode_envelope(envelope) {
         Ok(e) => e,
         Err(k) => return k,
     };
-    let Some((leaf_der, leaf)) = find(certs, env.cert_id, false) else { return Kind::MissingLeafCert };
+    let Some((leaf_der, leaf)) = find(certs, env.cert_id, false) else {
+        return Kind::MissingLeafCert;
+    };
 
     // libdd-rc `build_unverified_chain_for`: AKI to SKI, roots first.
     let mut inter: [&[u8]; MAX_INTERMEDIATES] = [&[]; MAX_INTERMEDIATES];
@@ -106,15 +120,20 @@ pub fn verify<'a>(
         if len >= MAX_INTERMEDIATES {
             return Kind::ChainBuild;
         }
-        let Some((d, c)) = find(certs, aki, false) else { return Kind::ChainBuild };
+        let Some((d, c)) = find(certs, aki, false) else {
+            return Kind::ChainBuild;
+        };
         inter[len] = d;
         len += 1;
         aki = c.aki;
     };
 
     let root = CertificateDer::from(root_der);
-    let Ok(anchor) = webpki::anchor_from_trusted_cert(&root) else { return Kind::SetupRootRejected };
-    let ders: [CertificateDer<'_>; MAX_INTERMEDIATES] = core::array::from_fn(|i| CertificateDer::from(inter[i]));
+    let Ok(anchor) = webpki::anchor_from_trusted_cert(&root) else {
+        return Kind::SetupRootRejected;
+    };
+    let ders: [CertificateDer<'_>; MAX_INTERMEDIATES] =
+        core::array::from_fn(|i| CertificateDer::from(inter[i]));
     let leaf_cert = CertificateDer::from(leaf_der);
     let ee = match EndEntityCert::try_from(&leaf_cert) {
         Ok(e) => e,

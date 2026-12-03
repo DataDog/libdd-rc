@@ -1,3 +1,17 @@
+// Copyright 2026-Present Datadog, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! Certificates, in two layers, as in libdd-rc.
 //!
 //! 1. **Load** (libdd-rc `rc_crypto::Certificate::from_der`, x509-parser). A
@@ -88,7 +102,10 @@ pub fn parse(der: &[u8]) -> R<Cert<'_>> {
 
     let mut t = tbs.lreader();
     match t.opt(0xa0)? {
-        Some(v) if der::lsingle(v.val, der::INTEGER).map(|i| i.val == [2]).unwrap_or(false) => {}
+        Some(v)
+            if der::lsingle(v.val, der::INTEGER)
+                .map(|i| i.val == [2])
+                .unwrap_or(false) => {}
         Some(v) => {
             der::lsingle(v.val, der::INTEGER)?;
             defer(Kind::Unsupported)
@@ -203,10 +220,8 @@ pub fn parse(der: &[u8]) -> R<Cert<'_>> {
                 EXT_KEY_USAGE => cert.eku = Some(value),
                 SUBJECT_ALT_NAME => cert.san = Some(value),
                 NAME_CONSTRAINTS => cert.name_constraints = Some(value),
-                CRL_DISTRIBUTION_POINTS => {
-                    if der::single(value, der::SEQUENCE).is_err() {
-                        defer(Kind::CertMalformed);
-                    }
+                CRL_DISTRIBUTION_POINTS if der::single(value, der::SEQUENCE).is_err() => {
+                    defer(Kind::CertMalformed);
                 }
                 _ => {}
             }
@@ -226,8 +241,19 @@ pub fn parse(der: &[u8]) -> R<Cert<'_>> {
 }
 
 fn understood(oid: &[u8]) -> bool {
-    matches!(oid, [0x55, 0x1d, KEY_USAGE | SUBJECT_ALT_NAME | BASIC_CONSTRAINTS | NAME_CONSTRAINTS | CRL_DISTRIBUTION_POINTS | EXT_KEY_USAGE])
-        || oid == SCT_LIST
+    matches!(
+        oid,
+        [
+            0x55,
+            0x1d,
+            KEY_USAGE
+                | SUBJECT_ALT_NAME
+                | BASIC_CONSTRAINTS
+                | NAME_CONSTRAINTS
+                | CRL_DISTRIBUTION_POINTS
+                | EXT_KEY_USAGE
+        ]
+    ) || oid == SCT_LIST
 }
 
 /// The TLV headers that webpki `Cert::from_der` reads, with its strict DER
@@ -283,7 +309,9 @@ pub fn validity(c: &Cert) -> R<(i64, i64)> {
 
 /// webpki `check_basic_constraints` input: (cA, pathLenConstraint or -1).
 pub fn basic_constraints(c: &Cert) -> R<(bool, i16)> {
-    let Some(value) = c.basic_constraints else { return Ok((false, -1)) };
+    let Some(value) = c.basic_constraints else {
+        return Ok((false, -1));
+    };
     let mut r = der::single(value, der::SEQUENCE)?.reader();
     let is_ca = match r.opt(der::BOOLEAN)? {
         Some(b) => der::boolean(b)?,
@@ -313,15 +341,21 @@ pub fn general_names(value: &[u8]) -> R<&[u8]> {
 }
 
 pub fn known_name(gn: Tlv) -> R<Tlv> {
-    if matches!(gn.tag, 0xa0 | 0x81 | GN_DNS | 0xa3 | GN_DIRECTORY | 0xa5 | GN_URI | GN_IP | 0x88) {
+    if matches!(
+        gn.tag,
+        0xa0 | 0x81 | GN_DNS | 0xa3 | GN_DIRECTORY | 0xa5 | GN_URI | GN_IP | 0x88
+    ) {
         Ok(gn)
     } else {
         Err(Kind::CertMalformed)
     }
 }
 
+/// The permitted and the excluded GeneralSubtrees contents, if present.
+pub type Subtrees<'a> = (Option<&'a [u8]>, Option<&'a [u8]>);
+
 /// The permitted and excluded GeneralSubtrees contents of a NameConstraints value.
-pub fn name_constraints(value: &[u8]) -> R<(Option<&[u8]>, Option<&[u8]>)> {
+pub fn name_constraints(value: &[u8]) -> R<Subtrees<'_>> {
     let mut r = der::single(value, der::SEQUENCE)?.reader();
     let p = r.opt(0xa0)?.map(|t| t.val);
     let x = r.opt(0xa1)?.map(|t| t.val);
@@ -341,7 +375,11 @@ pub fn name_constraints(value: &[u8]) -> R<(Option<&[u8]>, Option<&[u8]>)> {
 /// Returns the next GeneralName of a checked list (or the base of the next subtree).
 pub fn next_name<'a>(r: &mut Reader<'a>, subtrees: bool) -> Option<Tlv<'a>> {
     let gn = r.any().ok()?;
-    if subtrees { gn.reader().any().ok() } else { Some(gn) }
+    if subtrees {
+        gn.reader().any().ok()
+    } else {
+        Some(gn)
+    }
 }
 
 /// The load rule for a time (x509-parser, then `jiff`). x509-parser also reads
@@ -359,18 +397,29 @@ fn load_time(t: Tlv) -> R<()> {
                     b[..10].copy_from_slice(&v[..10]);
                     12
                 }
-                (der::UTC_TIME, 17) if matches!(v[12], b'+' | b'-') && v[13..].iter().all(u8::is_ascii_digit) => {
+                (der::UTC_TIME, 17)
+                    if matches!(v[12], b'+' | b'-') && v[13..].iter().all(u8::is_ascii_digit) =>
+                {
                     b[..12].copy_from_slice(&v[..12]);
                     12
                 }
-                (der::GENERALIZED_TIME, 17..) if v[14] == b'.' && v.last() == Some(&b'Z') && v[15..v.len() - 1].iter().all(u8::is_ascii_digit) => {
+                (der::GENERALIZED_TIME, 17..)
+                    if v[14] == b'.'
+                        && v.last() == Some(&b'Z')
+                        && v[15..v.len() - 1].iter().all(u8::is_ascii_digit) =>
+                {
                     b[..14].copy_from_slice(&v[..14]);
                     14
                 }
                 _ => return Err(Kind::CertMalformed),
             };
             b[n] = b'Z';
-            time(Tlv { tag: t.tag, val: &b[..n + 1], raw: &[] }).is_ok()
+            time(Tlv {
+                tag: t.tag,
+                val: &b[..n + 1],
+                raw: &[],
+            })
+            .is_ok()
         }
     };
     if ok { Ok(()) } else { Err(Kind::CertMalformed) }
@@ -389,7 +438,8 @@ fn time(t: Tlv) -> R<i64> {
     };
     let f = |i: usize| digits(&rest[i..i + 2]);
     let (month, day, hour, minute, second) = (f(0)?, f(2)?, f(4)?, f(6)?, f(8)?);
-    if rest[10] != b'Z' || !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
+    if rest[10] != b'Z' || !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month)
+    {
         return Err(Kind::CertMalformed);
     }
     if hour > 23 || minute > 59 || second > 59 {

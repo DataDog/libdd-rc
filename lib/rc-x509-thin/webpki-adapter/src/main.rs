@@ -35,22 +35,38 @@ struct Input {
 }
 
 static ALL: &[&dyn SignatureVerificationAlgorithm] = &[
-    a::ECDSA_P256_SHA256, a::ECDSA_P256_SHA384, a::ECDSA_P256_SHA512,
-    a::ECDSA_P384_SHA256, a::ECDSA_P384_SHA384, a::ECDSA_P384_SHA512,
-    a::ECDSA_P521_SHA256, a::ECDSA_P521_SHA384, a::ECDSA_P521_SHA512,
+    a::ECDSA_P256_SHA256,
+    a::ECDSA_P256_SHA384,
+    a::ECDSA_P256_SHA512,
+    a::ECDSA_P384_SHA256,
+    a::ECDSA_P384_SHA384,
+    a::ECDSA_P384_SHA512,
+    a::ECDSA_P521_SHA256,
+    a::ECDSA_P521_SHA384,
+    a::ECDSA_P521_SHA512,
     a::ED25519,
-    a::RSA_PKCS1_2048_8192_SHA256, a::RSA_PKCS1_2048_8192_SHA384, a::RSA_PKCS1_2048_8192_SHA512,
-    a::RSA_PKCS1_2048_8192_SHA256_ABSENT_PARAMS, a::RSA_PKCS1_2048_8192_SHA384_ABSENT_PARAMS,
-    a::RSA_PKCS1_2048_8192_SHA512_ABSENT_PARAMS, a::RSA_PKCS1_3072_8192_SHA384,
+    a::RSA_PKCS1_2048_8192_SHA256,
+    a::RSA_PKCS1_2048_8192_SHA384,
+    a::RSA_PKCS1_2048_8192_SHA512,
+    a::RSA_PKCS1_2048_8192_SHA256_ABSENT_PARAMS,
+    a::RSA_PKCS1_2048_8192_SHA384_ABSENT_PARAMS,
+    a::RSA_PKCS1_2048_8192_SHA512_ABSENT_PARAMS,
+    a::RSA_PKCS1_3072_8192_SHA384,
 ];
 static P256: &[&dyn SignatureVerificationAlgorithm] = &[a::ECDSA_P256_SHA256];
 
 fn main() {
-    let algs = if std::env::args().any(|a| a == "--p256-only") { P256 } else { ALL };
+    let algs = if std::env::args().any(|a| a == "--p256-only") {
+        P256
+    } else {
+        ALL
+    };
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
-        if line.trim().is_empty() { continue; }
+        if line.trim().is_empty() {
+            continue;
+        }
         let i: Input = serde_json::from_str(&line).unwrap();
         let d = |s: &String| B64.decode(s).unwrap();
         let roots: Vec<Vec<u8>> = i.trusted_roots.iter().map(d).collect();
@@ -58,9 +74,18 @@ fn main() {
         let roots: Vec<&[u8]> = roots.iter().map(Vec::as_slice).collect();
         let certs: Vec<&[u8]> = certs.iter().map(Vec::as_slice).collect();
         let k = ddrc_webpki::verify(
-            &Slices(&roots), &Slices(&certs), i.endpoint_hostname.as_bytes(), i.verification_time_unix,
-            &d(&i.payload), &d(&i.detached_signature), algs,
-            &mut |key, msg, sig| UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, key).verify(msg, sig).is_ok(),
+            &Slices(&roots),
+            &Slices(&certs),
+            i.endpoint_hostname.as_bytes(),
+            i.verification_time_unix,
+            &d(&i.payload),
+            &d(&i.detached_signature),
+            algs,
+            &mut |key, msg, sig| {
+                UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, key)
+                    .verify(msg, sig)
+                    .is_ok()
+            },
         );
         let o = serde_json::json!({
             "id": i.id,

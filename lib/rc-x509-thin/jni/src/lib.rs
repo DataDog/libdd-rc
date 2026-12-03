@@ -1,3 +1,17 @@
+// Copyright 2026-Present Datadog, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! JNI entry point: `com.datadog.thinverify.ThinVerifier.nativeVerify`.
 //!
 //! The crypto is a call back into Java: the static method
@@ -6,7 +20,8 @@
 //! ECDSA P-256 with SHA-256, so the callback has no algorithm argument. The JNI function table is used by index (the
 //! JNI specification fixes the indexes), so no `jni` crate is needed.
 
-#![no_std]
+// A test build links std, which has its own panic handler.
+#![cfg_attr(not(test), no_std)]
 
 use core::ffi::{c_char, c_void};
 use core::{mem, ptr, slice};
@@ -58,10 +73,15 @@ impl Bytes {
         }
         unsafe {
             let len: extern "system" fn(Env, Obj) -> i32 = f(env, GET_ARRAY_LENGTH);
-            let get: extern "system" fn(Env, Obj, *mut u8) -> *mut i8 = f(env, GET_BYTE_ARRAY_ELEMENTS);
+            let get: extern "system" fn(Env, Obj, *mut u8) -> *mut i8 =
+                f(env, GET_BYTE_ARRAY_ELEMENTS);
             let len = len(env, arr) as usize;
             let ptr = get(env, arr, ptr::null_mut());
-            if ptr.is_null() { None } else { Some(Bytes { arr, ptr, len }) }
+            if ptr.is_null() {
+                None
+            } else {
+                Some(Bytes { arr, ptr, len })
+            }
         }
     }
 
@@ -71,7 +91,8 @@ impl Bytes {
 
     unsafe fn release(self, env: Env) {
         unsafe {
-            let rel: extern "system" fn(Env, Obj, *mut i8, i32) = f(env, RELEASE_BYTE_ARRAY_ELEMENTS);
+            let rel: extern "system" fn(Env, Obj, *mut i8, i32) =
+                f(env, RELEASE_BYTE_ARRAY_ELEMENTS);
             rel(env, self.arr, self.ptr, JNI_ABORT);
         }
     }
@@ -87,7 +108,8 @@ impl JavaCrypto {
     unsafe fn array(&self, b: &[u8]) -> Obj {
         unsafe {
             let new: extern "system" fn(Env, i32) -> Obj = f(self.env, NEW_BYTE_ARRAY);
-            let set: extern "system" fn(Env, Obj, i32, i32, *const u8) = f(self.env, SET_BYTE_ARRAY_REGION);
+            let set: extern "system" fn(Env, Obj, i32, i32, *const u8) =
+                f(self.env, SET_BYTE_ARRAY_REGION);
             let a = new(self.env, b.len() as i32);
             if !a.is_null() {
                 set(self.env, a, 0, b.len() as i32, b.as_ptr());
@@ -138,6 +160,11 @@ impl Crypto for JavaCrypto {
 /// long now, byte[] payload, byte[] envelope)`. `roots` and `certs` are
 /// [`CertList`]s: each DER certificate after a 4-byte little-endian length.
 /// Returns a `Kind` number.
+///
+/// # Safety
+///
+/// The JVM calls this with a valid `JNIEnv` for the current thread, the
+/// `ThinVerifier` class and the declared arguments.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_datadog_thinverify_ThinVerifier_nativeVerify(
     env: Env,
@@ -162,7 +189,15 @@ pub unsafe extern "system" fn Java_com_datadog_thinverify_ThinVerifier_nativeVer
         let mut kind = Kind::InvalidArgument;
         if let [Some(r), Some(c), Some(h), Some(p), Some(e)] = &arrays {
             let mut crypto = JavaCrypto { env, class, method };
-            kind = ddrc_thin::verify(&CertList(r.slice()), &CertList(c.slice()), h.slice(), now.max(0) as u64, p.slice(), e.slice(), &mut crypto);
+            kind = ddrc_thin::verify(
+                &CertList(r.slice()),
+                &CertList(c.slice()),
+                h.slice(),
+                now.max(0) as u64,
+                p.slice(),
+                e.slice(),
+                &mut crypto,
+            );
         }
         for b in arrays.into_iter().flatten() {
             b.release(env);
@@ -171,6 +206,7 @@ pub unsafe extern "system" fn Java_com_datadog_thinverify_ThinVerifier_nativeVer
     }
 }
 
+#[cfg(not(test))]
 #[link(name = "c")]
 unsafe extern "C" {
     fn abort() -> !;
@@ -185,6 +221,7 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
 
+#[cfg(not(test))]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     unsafe { abort() }

@@ -1,3 +1,17 @@
+// Copyright 2026-Present Datadog, Inc.
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
 //! A small DER reader. It reads only single-byte tags and definite lengths of
 //! up to 2 bytes, which is enough for the RC certificates (16 KiB maximum).
 
@@ -33,7 +47,10 @@ const BAD: Kind = Kind::CertMalformed;
 
 impl<'a> Reader<'a> {
     pub const fn new(buf: &'a [u8]) -> Self {
-        Reader { buf, lenient: false }
+        Reader {
+            buf,
+            lenient: false,
+        }
     }
 
     pub const fn lenient(buf: &'a [u8]) -> Self {
@@ -45,7 +62,11 @@ impl<'a> Reader<'a> {
     }
 
     pub fn end(&self) -> R<()> {
-        if self.buf.is_empty() { Ok(()) } else { Err(BAD) }
+        if self.buf.is_empty() {
+            Ok(())
+        } else {
+            Err(BAD)
+        }
     }
 
     fn peek_tag(&self) -> Option<u8> {
@@ -99,7 +120,11 @@ impl<'a> Reader<'a> {
         }
         let hdr = b.len() - rest.len();
         self.buf = &rest[len..];
-        Ok(Tlv { tag, val: &rest[..len], raw: &b[..hdr + len] })
+        Ok(Tlv {
+            tag,
+            val: &rest[..len],
+            raw: &b[..hdr + len],
+        })
     }
 
     pub fn read(&mut self, tag: u8) -> R<Tlv<'a>> {
@@ -108,7 +133,11 @@ impl<'a> Reader<'a> {
     }
 
     pub fn opt(&mut self, tag: u8) -> R<Option<Tlv<'a>>> {
-        if self.peek_tag() == Some(tag) { self.any().map(Some) } else { Ok(None) }
+        if self.peek_tag() == Some(tag) {
+            self.any().map(Some)
+        } else {
+            Ok(None)
+        }
     }
 }
 
