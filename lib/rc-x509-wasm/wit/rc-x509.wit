@@ -1,0 +1,48 @@
+// Copyright 2026-Present Datadog, Inc. https://www.datadoghq.com/
+// SPDX-License-Identifier: Apache-2.0
+
+// WIT definitions for the libdd-rc x509 WASM guest (Component-Model build,
+// wasm32-wasip2, behind the `component` cargo feature).
+//
+// Scope decisions follow the libdatadog remote-config component POC
+// (bindings/wasm/remote-config-poc in libdatadog, worktree ban-wit), whose
+// phase-0 spike established the host-matrix constraints:
+//   - No async functions: wasmtime-dotnet has no component API yet and
+//     endive-cm excludes async from its conformance corpus.
+//   - No WIT resources: incomplete in wasmtime-dotnet. Integer handles.
+//   - Inverted event protocol: the host drives every call; the guest asks
+//     for host work (websocket sends, timers, dispatch handling) through
+//     the events()/complete() pair.
+//   - Bodies are list<u8> in both directions — protobuf stays opaque to
+//     the host, exactly as with the wasm-bindgen adapter and the C ABI.
+//
+// W0 (this commit) exports only `create` to prove the toolchain: the wasip2
+// build, the WASI-only import check, jco transpile and a Node host call.
+// The full interface (open/frame/closed/events/complete/connection-id/
+// shutdown) lands with the pump executor in W1.
+
+package datadog:x509@0.1.0;
+
+interface client {
+
+    /// Client creation options. Parity with the wasm-bindgen adapter's
+    /// constructor: app name and version are reported to the backend in the
+    /// ClientHello.
+    record options {
+        app-name: string,
+        app-version: string,
+    }
+
+    /// Creates a client instance. Returns its handle, allocated from 1.
+    create: func(options: options) -> u32;
+}
+
+world rc-x509 {
+    // ring (the web crypto backend) sources entropy through wasi:random.
+    import wasi:random/random@0.2.0;
+    // The clock capability reads the monotonic clock; on wasm32-wasip2 the
+    // standard-library clock is WASI-backed, so this import may become
+    // unnecessary — it stays until W1 decides.
+    import wasi:clocks/monotonic-clock@0.2.0;
+    export client;
+}

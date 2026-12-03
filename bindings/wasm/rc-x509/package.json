@@ -1,0 +1,8 @@
+{
+  "name": "rc-x509-wit-host",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bytecodealliance/preview2-shim": "^0.32.0"
+  }
+}
