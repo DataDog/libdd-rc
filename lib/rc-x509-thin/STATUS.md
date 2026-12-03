@@ -98,6 +98,23 @@ Runtime: on an API 36 arm64-v8a emulator, `System.loadLibrary`,
 match the list above. The macOS aarch64 host library works in the JVM tests.
 32-bit was not run (the SDKs ship arm64-v8a and x86_64 only).
 
+### Resolved: the FFE profile follows libdd-rc (Android session, 2026-12-03)
+
+The FFE profile and the corpus were changed (ffe-system-test-data #95 at
+`60f8276`) so that the profile follows libdd-rc and webpki:
+
+- The leaf EKU contains codeSigning. An intermediate EKU is absent or
+  contains codeSigning. (The placeholder FFE EKU is gone.)
+- The leaf and each intermediate have an SKI and an AKI of 16 to 64 bytes,
+  with AKI = issuer SKI. The root has an SKI. The leaf SKI is unique in the
+  chain.
+- A pathLenConstraint is at most 255.
+
+Result at libdd-rc `fb5bacc`, Android #4049 head `07c6e0ac1a`: 0 differences
+between the Rust core and the native verifier on 1,060 ffe-v1 cases and 264
+RFC 9421 response cases, also on an API 36 arm64-v8a emulator. No change in
+the Rust core was needed. The earlier gap lists below are out of date.
+
 ### iOS rerun on fb5bacc (iOS session, 2026-12-03)
 
 `ddrc_webpki_verify` (production C entry, `std` panic boundary), with Swift
@@ -175,8 +192,10 @@ not required to apply the FFE-only rules.
   mostly the `std` backtrace code. A nightly `-Zbuild-std` build without
   `backtrace` is not measured. Android and iOS sizes come from the SDK
   sessions.
-- The FFE profile question: option A verifies the libdd-rc RC envelope, not
-  the FFE RFC 9421 response-signing profile of the SDKs.
+- The FFE profile question is resolved: the SDKs check the RFC 9421 layer and
+  the FFE profile natively, then call the Rust core, and the FFE profile now
+  follows libdd-rc for the chain (see "Resolved" above). iOS has not yet
+  reported a run on the corpus at `60f8276`.
 - Not run here: the FIPS build (`aws-lc-fips-sys`), `cargo deny` and the
   third-party license check (`cargo-deny` is not installed).
 - The other review findings, for example: CI does not build
