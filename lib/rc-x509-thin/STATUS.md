@@ -40,6 +40,50 @@ Fuzz seed 1 (60,000 inputs) gives 0 verdict differences. Fuzz seed 2
 Both cores use `ddrc-thin` `cert::parse` to load certificates. The cause is
 in that load layer, not in the chain rules.
 
+## Learnings from the SDK and E2E sessions
+
+### Android sizes (Android session, 2026-12-03)
+
+`size/webpki` (option A with the C callback, `no_std`, no JNI) at `851dcb1`,
+Rust 1.97.1, NDK 28.0.13004108, API 23, profile `release-small`,
+`-Cforce-unwind-tables=no`:
+
+| ABI | `.so` | `.so` after `gzip -9` |
+| --- | ---: | ---: |
+| arm64-v8a | 43,920 B | 26,093 B |
+| armeabi-v7a | 30,200 B | 22,024 B |
+| x86_64 | 51,200 B | 26,928 B |
+| x86 | 53,248 B | 29,011 B |
+
+The production JNI entry (`webpki-ffi/jni`) adds the `std` panic boundary, so
+it is larger (see `README.md`, Entry points). Its Android size is not
+measured yet.
+
+32-bit JNI check of the hand-port entry (`jni/`): the `jvalue` size check
+builds for armv7-linux-androideabi and i686-linux-android, and the libraries
+import only libc symbols (and `__aeabi_memcpy*` on arm). Not run on a 32-bit
+device: no 32-bit system image is installed.
+
+### Roots without an authorityKeyIdentifier (E2E session, 2026-12-03)
+
+- Option A rejects a trusted root that has no AKI keyIdentifier
+  (`Setup:RootRejected`). This is the libdd-rc invariant: rc-crypto
+  `Certificate` needs an SKI and an AKI, and libdd-rc roots are a
+  `Certificate`.
+- The production roots R1 and R2 (`lib/rc-x509-roots`) have AKI = SKI, so
+  this does not reject them.
+- A test root without AKI (Dom's test chain of 2026-12-03, SHA-256
+  `ea20c429…`) is rejected by option A and accepted by the native SDK
+  verifiers and the edge. Reissue such a root with AKI = SKI, or decide in
+  the FFE profile whether to allow it.
+- With a root reissued with AKI = SKI, the E2E harness gives the expected
+  results: a valid case accepts, one changed byte gives `Signature`, another
+  hostname gives `ChainVerify:LeafNameMismatch`, another root gives
+  `ChainBuild`.
+- A staging leaf with only a private EKU gives `ChainVerify:RequiredEKU` in
+  option A and `invalid-certificate` (SAN rule) in the SDKs: the same
+  verdict, a different rule. The FFE rule codes depend on the scope choice.
+
 ## Not done
 
 - A cargo-fuzz target for option A.
