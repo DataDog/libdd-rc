@@ -1601,10 +1601,14 @@ dependencies = [
 name = "rc-x509-client-fuzz"
 version = "0.0.0"
 dependencies = [
+ "arbitrary",
+ "bytes",
  "futures",
  "libfuzzer-sys",
  "rc-crypto",
  "rc-x509-client",
+ "rc-x509-roots",
+ "rc-x509-test-helpers",
  "rc-x509-trust",
  "tokio",
  "tokio-stream",

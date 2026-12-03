@@ -43,12 +43,17 @@ jobs:
   fuzz:
     strategy:
       matrix:
+        # "key" uniquely identifies the fuzzer's corpus cache and crash
+        # artefacts, defaulting to "name" if unset.
         fuzzer:
           - name: "ffi_io"
             dir: lib/rc-x509-ffi
           - name: "dispatch"
             dir: lib/rc-x509-ffi
           - name: "message_delivery"
+            dir: lib/rc-x509-client
+          - name: "dispatch"
+            key: "client_dispatch"
             dir: lib/rc-x509-client
           - name: "cert_fuse_filter"
             dir: lib/rc-x509-proto-helpers
@@ -69,9 +74,9 @@ jobs:
         uses: actions/cache/restore@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           enableCrossOsArchive: true # Corpus is OS independent
-          key: fuzz-corpus-${{ matrix.fuzzer.name }}-
+          key: fuzz-corpus-${{ matrix.fuzzer.key || matrix.fuzzer.name }}-
           restore-keys: |
-            fuzz-corpus-${{ matrix.fuzzer.name }}-
+            fuzz-corpus-${{ matrix.fuzzer.key || matrix.fuzzer.name }}-
           path: |
             **/fuzz/corpus/
 
@@ -97,7 +102,7 @@ jobs:
         if: always() && github.ref == 'refs/heads/main'
         with:
           enableCrossOsArchive: true
-          key: fuzz-corpus-${{ matrix.fuzzer.name }}-${{ github.run_id }}
+          key: fuzz-corpus-${{ matrix.fuzzer.key || matrix.fuzzer.name }}-${{ github.run_id }}
           path: |
             **/fuzz/corpus/
 
@@ -105,7 +110,7 @@ jobs:
         uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
         if: failure() && steps.fuzz.outcome == 'failure'
         with:
-          name: fuzz-crash-${{ matrix.fuzzer.name }}
+          name: fuzz-crash-${{ matrix.fuzzer.key || matrix.fuzzer.name }}
           path: ${{ matrix.fuzzer.dir }}/fuzz/artifacts/${{ matrix.fuzzer.name }}
 
       ##########################################################################
@@ -124,6 +129,6 @@ jobs:
         uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
         with:
           enableCrossOsArchive: true
-          key: fuzz-corpus-${{ matrix.fuzzer.name }}-${{ github.run_id }}-min
+          key: fuzz-corpus-${{ matrix.fuzzer.key || matrix.fuzzer.name }}-${{ github.run_id }}-min
           path: |
             **/fuzz/corpus/
