@@ -159,6 +159,7 @@ pub fn parse(der: &[u8]) -> R<Cert<'_>> {
         let mut exts = der::lsingle(exts.val, der::SEQUENCE)?.lreader();
         // A bit set of the webpki extensions seen, to find duplicates.
         let mut seen: u64 = 0;
+        let mut seen_sct = false;
         while !exts.at_end() {
             let mut e = exts.read(der::SEQUENCE)?.lreader();
             let oid = e.read(der::OID)?.val;
@@ -174,6 +175,12 @@ pub fn parse(der: &[u8]) -> R<Cert<'_>> {
                 _ => 0xff,
             };
             let understood = understood(oid);
+            if oid == SCT_LIST {
+                if seen_sct {
+                    defer(Kind::CertMalformed);
+                }
+                seen_sct = true;
+            }
             if understood && id != 0xff {
                 if seen & (1 << id) != 0 {
                     defer(Kind::CertMalformed);
@@ -305,7 +312,7 @@ pub fn general_names(value: &[u8]) -> R<&[u8]> {
     Ok(s.val)
 }
 
-fn known_name(gn: Tlv) -> R<Tlv> {
+pub fn known_name(gn: Tlv) -> R<Tlv> {
     if matches!(gn.tag, 0xa0 | 0x81 | GN_DNS | 0xa3 | GN_DIRECTORY | 0xa5 | GN_URI | GN_IP | 0x88) {
         Ok(gn)
     } else {

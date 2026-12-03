@@ -13,6 +13,16 @@ use core::{mem, ptr, slice};
 use ddrc_thin::{Algorithm, CertList, Crypto, Kind};
 
 type Obj = *mut c_void;
+
+/// JNI `jvalue`: a union that holds `jlong`, so it is 8 bytes on every ABI
+/// (4-byte `jobject` plus padding on 32-bit targets).
+#[repr(C)]
+#[derive(Clone, Copy)]
+union JValue {
+    l: Obj,
+    _j: i64,
+}
+const _: () = assert!(core::mem::size_of::<JValue>() == 8);
 /// `JNIEnv*`: a pointer to a pointer to the function table.
 type Env = *mut *const *const c_void;
 
@@ -97,9 +107,10 @@ impl Crypto for JavaCrypto {
             let args = [self.array(key), self.array(msg), self.array(sig)];
             let mut ok = false;
             if args.iter().all(|a| !a.is_null()) {
-                let call: extern "system" fn(Env, Obj, *mut c_void, *const Obj) -> u8 =
+                let call: extern "system" fn(Env, Obj, *mut c_void, *const JValue) -> u8 =
                     f(env, CALL_STATIC_BOOLEAN_METHOD_A);
-                ok = call(env, self.class, self.method, args.as_ptr()) != 0;
+                let jargs = args.map(|l| JValue { l });
+                ok = call(env, self.class, self.method, jargs.as_ptr()) != 0;
             }
             let check: extern "system" fn(Env) -> u8 = f(env, EXCEPTION_CHECK);
             if check(env) != 0 {

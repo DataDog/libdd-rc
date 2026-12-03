@@ -74,7 +74,8 @@ impl<'a> Reader<'a> {
                     return Err(BAD);
                 }
                 let l = ((rest[0] as usize) << 8) | rest[1] as usize;
-                if l < 0x100 {
+                // webpki `TWO_BYTE_DER_SIZE`: a length of 0xFFFF is too large.
+                if l < 0x100 || l == 0xffff {
                     return Err(BAD);
                 }
                 (l, &rest[2..])

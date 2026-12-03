@@ -287,6 +287,11 @@ pub fn verify_detached<'a>(
 
     // webpki `build_chain_inner`: the checks of each certificate, from the leaf up.
     for (i, c) in path.iter().enumerate() {
+        // webpki `verify_cert.rs`: an issuer with the same SPKI and subject as a
+        // certificate below it on the path is not a candidate.
+        if path[..i].iter().any(|p| p.spki == c.spki && p.subject == c.subject) {
+            return Err(Kind::ChainBuildingMismatch);
+        }
         if let Some(k) = c.deferred {
             return Err(k);
         }
@@ -318,8 +323,9 @@ pub fn verify_detached<'a>(
                 return Err(Kind::CertMalformed);
             }
             let mut found = false;
-            while !r.at_end() {
-                found |= r.read(der::OID)?.val == EKU_CODE_SIGNING;
+            // webpki stops at the first match and does not read the rest.
+            while !found && !r.at_end() {
+                found = r.read(der::OID)?.val == EKU_CODE_SIGNING;
             }
             if !found {
                 return Err(Kind::RequiredEku);
@@ -361,15 +367,16 @@ pub fn verify_detached<'a>(
 
     // The DC pin: a DNS SAN of the leaf matches the hostname
     // (webpki `verify_is_valid_for_subject_name`).
-    let san = match leaf.san {
-        Some(v) => cert::general_names(v)?,
-        None => &[],
+    // webpki `verify_dns_names` reads the SAN lazily and stops at the first match.
+    let mut names = match leaf.san {
+        Some(v) => der::single(v, der::SEQUENCE)?.reader(),
+        None => Reader::new(&[]),
     };
     #[cfg(feature = "ip-hosts")]
     let host_ip = ip::parse(hostname);
-    let mut names = Reader::new(san);
     let mut pinned = false;
-    while let Some(n) = cert::next_name(&mut names, false) {
+    while !pinned && !names.at_end() {
+        let n = cert::known_name(names.any()?)?;
         #[cfg(feature = "ip-hosts")]
         if let Some((a, len)) = host_ip {
             pinned |= n.tag == cert::GN_IP && n.val == &a[..len];
@@ -549,6 +556,10 @@ fn bytes<'a>(b: &mut &'a [u8]) -> Option<&'a [u8]> {
 }
 
 fn skip(b: &mut &[u8], field: u64, wire: u64, depth: u32) -> Option<()> {
+    // prost `skip_field` checks the limit first, for every wire type.
+    if depth >= RECURSION_LIMIT {
+        return None;
+    }
     match wire {
         0 => {
             varint(b)?;
@@ -559,9 +570,6 @@ fn skip(b: &mut &[u8], field: u64, wire: u64, depth: u32) -> Option<()> {
             bytes(b)?;
         }
         3 => {
-            if depth >= RECURSION_LIMIT {
-                return None;
-            }
             loop {
                 let (f, w) = key(b)?;
                 if w == 4 {
