@@ -1,0 +1,13 @@
+[package]
+name = "ddrc-thin-capi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "C entry point for ddrc-thin. The host gives the crypto through a C callback."
+
+[lib]
+name = "ddthinc"
+crate-type = ["staticlib"]
+
+[dependencies]
+ddrc-thin = { path = "../core" }

@@ -1,0 +1,22 @@
+[package]
+name = "ddrc-thin-adapter"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Adapter for the rc-detached differential harness (JSON lines). Host only."
+
+[[bin]]
+name = "thin-adapter"
+path = "src/main.rs"
+
+[features]
+# Default: the libdd-rc algorithm set. Without it: P-256 only, as the mobile builds.
+default = ["parity"]
+parity = ["ddrc-thin/all-algs", "ddrc-thin/ip-hosts"]
+
+[dependencies]
+ddrc-thin = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+aws-lc-rs = { version = "1.19", default-features = false, features = ["non-fips", "alloc"] }

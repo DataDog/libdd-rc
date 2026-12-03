@@ -1,0 +1,13 @@
+[package]
+name = "ddrc-thin-jni"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "JNI entry point for ddrc-thin. The crypto is java.security, through a callback."
+
+[lib]
+name = "ddthin"
+crate-type = ["cdylib"]
+
+[dependencies]
+ddrc-thin = { path = "../core" }

@@ -1,0 +1,20 @@
+[package]
+name = "ddrc-thin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "no_std verifier for RC detached signatures. The host gives the crypto."
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+# The other certificate signature algorithms of libdd-rc. Off for the mobile builds.
+all-algs = []
+# IP address hostnames and iPAddress name constraints, as libdd-rc.
+ip-hosts = []
+
+[dev-dependencies]
+serde_json = "1"
+base64 = "0.22"
+p256 = { version = "0.13", features = ["ecdsa"] }
