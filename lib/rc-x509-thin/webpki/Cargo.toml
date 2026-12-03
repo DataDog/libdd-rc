@@ -17,6 +17,7 @@ name = "ddrc-webpki"
 version = "0.0.0"
 edition = "2024"
 publish = false
+license = "Apache-2.0"
 description = "Option A prototype: thin envelope, load layer and AKI walk; webpki 0.103 (no alloc) for every chain rule."
 
 [lints]

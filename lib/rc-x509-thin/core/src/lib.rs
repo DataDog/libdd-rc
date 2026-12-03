@@ -74,6 +74,12 @@ pub enum Kind {
     SetupRootRejected = 19,
     /// The endpoint hostname is not a DNS name (libdd-rc `Setup:Hostname`).
     SetupHostname = 20,
+    /// The verifier panicked. Only an FFI entry point with a panic boundary
+    /// returns it. The result is a reject.
+    InternalError = 21,
+    /// The host crypto callback is not available (for example, a JNI method
+    /// that R8 removed). The result is a reject.
+    CallbackMissing = 22,
 }
 
 impl Kind {
@@ -101,6 +107,8 @@ impl Kind {
             Kind::InvalidArgument => "InvalidArgument",
             Kind::SetupRootRejected => "Setup:RootRejected",
             Kind::SetupHostname => "Setup:Hostname",
+            Kind::InternalError => "InternalError",
+            Kind::CallbackMissing => "CallbackMissing",
         })
     }
 }
