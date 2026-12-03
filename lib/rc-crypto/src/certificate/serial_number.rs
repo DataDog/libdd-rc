@@ -21,7 +21,7 @@ use x509_parser::prelude::X509Certificate;
 use crate::{cached_string_repr::CachedStringRepr, hex::colon_string};
 
 /// The allowable [`SerialNumber`] byte lengths.
-const VALID_LENGTHS: RangeInclusive<usize> = 1..=20;
+pub(super) const VALID_SERIAL_LENGTHS: RangeInclusive<usize> = 1..=20;
 
 /// A [`SerialNumber`] was an invalid length.
 #[derive(Debug, Error)]
@@ -92,7 +92,7 @@ impl SerialNumber {
 
         // Correctness: reject out-of-spec serial numbers to bound the data
         // size of a serial number.
-        if !VALID_LENGTHS.contains(&bytes.len()) {
+        if !VALID_SERIAL_LENGTHS.contains(&bytes.len()) {
             return Err(InvalidSerialNumber {
                 actual_len: bytes.len(),
             });

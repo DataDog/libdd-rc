@@ -262,6 +262,8 @@ pub(super) mod tests {
 
     use rc_x509_test_helpers::assert_valuable_repr;
 
+    use crate::certificate::VALID_SERIAL_LENGTHS;
+
     use super::*;
 
     use proptest::prelude::*;
@@ -379,11 +381,13 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
     fn test_invalid_serial_number_len() {
         let key = rcgen::KeyPair::generate().expect("generate key");
         let mut params = rcgen::CertificateParams::default();
-        params.serial_number = Some(rcgen::SerialNumber::from_slice(&[0x42; 21]));
+        params.serial_number = Some(rcgen::SerialNumber::from_slice(
+            &[0x42; *VALID_SERIAL_LENGTHS.end() + 1],
+        ));
         let cert = params.self_signed(&key).expect("generate cert");
 
         let err = Certificate::from_der(cert.der().to_vec()).expect_err("must reject serial");
-        assert_matches::assert_matches!(err, InvalidDer::SerialNumber(e) if e.got_len() == 21);
+        assert_matches::assert_matches!(err, InvalidDer::SerialNumber(e) if e.got_len() == VALID_SERIAL_LENGTHS.end() + 1);
     }
 
     #[test]
