@@ -75,8 +75,9 @@ The tests use the rc-detached corpus. It is not in this repository:
 
 - Corpus: ffe-system-test-data `response-signing/rc-detached`, commit `85fba72`, 1,442 cases.
 - Harness: `ci/rc-detached-vectors` `diff-run`, with the libdd-rc `15f78ce` adapter as ground truth.
-- Probes: 11 inputs made for the review, from
-  `ci/rc-detached-vectors/src/bin/probe.rs`. They are not in the corpus yet.
+- Probes: 11 inputs made for the review with the harness PKI builder. The
+  generator and the inputs are not published yet, and they are not in the
+  corpus.
 
 A verdict difference is a different accept or reject. An error-kind
 difference is a different reason for the same reject.
