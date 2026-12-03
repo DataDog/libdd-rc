@@ -98,6 +98,22 @@ Runtime: on an API 36 arm64-v8a emulator, `System.loadLibrary`,
 match the list above. The macOS aarch64 host library works in the JVM tests.
 32-bit was not run (the SDKs ship arm64-v8a and x86_64 only).
 
+### iOS rerun on fb5bacc (iOS session, 2026-12-03)
+
+`ddrc_webpki_verify` (production C entry, `std` panic boundary), with Swift
+running every FFE profile rule first:
+
+- 40 divergences, the same causes as Android: ffe-v1 22 of 1,041 cases are
+  wrong rejects; RFC 9421 18 of 248 (17 wrong rejects, so the core accepts 40
+  of 57 accept cases, and `chain-differs-from-signed-chain` gives code 13 in
+  place of the signature mismatch). No wrong accept.
+- The root fix took the code-19 cases from 100 to 2 (the two roots with no
+  extensions).
+- Size, minimal arm64 app (`-dead_strip`, `strip -x`): IPA +180,694 B, binary
+  after `gzip -9` +181,201 B. The `__text` of the core is about 242 KB. Most of
+  it is `std` for `catch_unwind`. The `no_std` build without the panic
+  boundary was +23,594 B.
+
 ### iOS size and FFE corpus run (iOS session, 2026-12-03)
 
 `size/webpki` (`no_std`, no panic boundary) at `851dcb1`, in a minimal arm64
