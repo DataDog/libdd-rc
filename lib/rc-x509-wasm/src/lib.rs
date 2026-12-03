@@ -63,6 +63,7 @@
 mod capabilities;
 mod client;
 mod io;
+mod logs;
 
 pub use client::RcX509Client;
 pub use io::WasmIo;
