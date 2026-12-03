@@ -85,6 +85,8 @@ where
                 State::Active(self)
             }
 
+            ServerToClient::CrlPush(crls) => self.handle_crl_push(reply, crls).await,
+
             ServerToClient::Dispatch {
                 connection_id,
                 correlation_id,
