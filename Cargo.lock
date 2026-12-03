@@ -598,6 +598,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
+name = "ddrc-thin"
+version = "0.1.0"
+
+[[package]]
+name = "ddrc-webpki"
+version = "0.0.0"
+dependencies = [
+ "ddrc-thin",
+ "rustls-pki-types",
+ "rustls-webpki",
+]
+
+[[package]]
+name = "ddrc-webpki-capi"
+version = "0.1.0"
+dependencies = [
+ "ddrc-thin",
+ "ddrc-webpki",
+ "rustls-pki-types",
+]
+
+[[package]]
 name = "der-parser"
 version = "10.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1694,6 +1716,25 @@ dependencies = [
  "rcgen",
  "time",
  "valuable",
+]
+
+[[package]]
+name = "rc-x509-thin-diff"
+version = "0.0.0"
+dependencies = [
+ "aws-lc-rs",
+ "bytes",
+ "ddrc-thin",
+ "ddrc-webpki",
+ "ddrc-webpki-capi",
+ "proptest",
+ "rc-crypto",
+ "rc-x509-proto",
+ "rc-x509-roots",
+ "rc-x509-test-helpers",
+ "rc-x509-trust",
+ "rustls-pki-types",
+ "rustls-webpki",
 ]
 
 [[package]]

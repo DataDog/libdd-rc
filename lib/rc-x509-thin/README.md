@@ -67,6 +67,9 @@ RSA in webpki needs `alloc`. The mobile builds do not use RSA.
 | `core/` | `ddrc-thin`, the hand port. Option A uses its envelope decode, `cert::parse`, `CertSource` and `Kind`. |
 | `size/` | Two `cdylib` crates with the same C entry point and callback, one on each core. They measure the size in the same way. Own workspace. |
 | `webpki-adapter/` | The `diff-run` adapter for option A (host only). Own workspace, because it turns on the webpki `aws-lc-rs` and `alloc` features. |
+| `webpki-ffi/capi/` | `ddrc-webpki-capi`: the C entry point `ddrc_webpki_verify` (`include/ddrc_webpki.h`), a static library for iOS. |
+| `webpki-ffi/jni/` | `ddrc-webpki-jni`: the JNI entry point (`RustVerifier.nativeVerify`) for Android, the R8 rules (`consumer-rules.pro`) and a host JVM test. |
+| `../rc-x509-thin-diff/` | A member of the libdd-rc workspace: the differential tests of option A against `rc_x509_trust::TrustStore::verify`, and the C entry point tests. |
 | `adapter/`, `jni/`, `capi/` | The `diff-run` adapter and the Android and iOS entry points of the hand port. |
 
 ## Test results
@@ -163,14 +166,74 @@ Build each crate with `-p`, or in its own directory. A plain
 then turns on the `all-algs` and `ip-hosts` features of `ddrc-thin` for every
 crate.
 
+## Entry points
+
+Both entry points take the same inputs as `ddrc_webpki::verify` and return a
+`Kind` number (0 is accepted). The host checks each signature through a
+callback: ECDSA P-256 with SHA-256, an uncompressed SEC1 key and an ASN.1 DER
+signature.
+
+- C: `ddrc_webpki_verify` in `webpki-ffi/capi/include/ddrc_webpki.h`.
+- JNI: `static native int nativeVerify(byte[] roots, byte[] certs, byte[] host,
+  long nowUnixSeconds, byte[] payload, byte[] envelope)` and the Java callback
+  `static boolean p256Verify(byte[], byte[], byte[])` in
+  `com.datadog.android.flags.internal.signing.RustVerifier`.
+
+Rules at the boundary:
+
+- A NULL pointer with a nonzero length, a NULL Java array, or a clock outside
+  0 to 253,402,300,799 (for example a clock in milliseconds) gives
+  `INVALID_ARGUMENT` (18).
+- A NULL C callback, or a Java `p256Verify` that R8 removed, gives
+  `CALLBACK_MISSING` (22). `consumer-rules.pro` keeps both Java methods.
+- A panic in the verifier gives `INTERNAL_ERROR` (21). The panic does not
+  cross the boundary (`std::panic::catch_unwind`).
+- JNI: `jvalue` is an 8-byte union, with a compile-time size check, so the
+  callback arguments are correct on 32-bit ABIs. After a failed JNI
+  allocation the code makes no more JNI calls.
+
+The panic boundary needs `std` and `panic = "unwind"`. This is its size cost
+on the x86_64 host (profile `release-small`):
+
+| Build | `.so` | `.so` after `gzip -9` |
+| --- | ---: | ---: |
+| `webpki-ffi/jni`, `std`, panic boundary | 377,800 B | 184,595 B |
+| `size/webpki`, `no_std`, a panic aborts | 51,696 B | 26,841 B |
+
+The `std` backtrace code is about 178 KB of the difference. A nightly
+`-Zbuild-std` build without the `backtrace` feature removes it. This was not
+measured, because the standard library sources need crates that are not in
+the local cargo cache. A panic is reachable: an LTO build keeps the panic
+handler, because of `unwrap` and index checks in webpki and in `ddrc-thin`.
+
+## Tests in this repository
+
+`lib/rc-x509-thin-diff` is a member of the libdd-rc workspace, so the
+`rust.yml` jobs build, lint and test it.
+
+- `tests/differential.rs`: chains from `rc-x509-test-helpers` with every chain
+  mutator, the EKU, name-constraint and leaf SAN scenarios, wrong payloads,
+  envelope lengths and bytes, and the prost edge cases. Each case must have the
+  `TrustStore::verify` verdict through `ddrc_webpki::verify` and through
+  `ddrc_webpki_verify`, and also the same stage, except for random hostnames.
+- `tests/capi.rs`: argument checks, the callback count, a callback that
+  accepts every signature (it must not accept a broken chain), and the header
+  values.
+- `webpki-ffi`: a unit test of the panic boundary in each crate.
+- `webpki-ffi/jni/tests/run-jvm.sh`: the JNI entry point on a host JVM, with
+  `java.security` as the callback.
+
+Five mutants of `ddrc-webpki` fail these tests: no hostname check, a wrong
+EKU OID, 7 intermediates, no payload signature check, and no prost depth
+limit.
+
 ## What is not done
 
-- In-repository tests: option A has no test in this repository. The parity
-  evidence is in ffe-system-test-data. A differential test against
-  `rc_x509_trust::TrustStore::verify` and a cargo-fuzz target are needed.
-- CI: the root `Cargo.toml` excludes this directory, so no CI job builds or
-  tests it. The `ddrc-thin` files have no license header, and `cargo fmt`
-  and `cargo clippy -D warnings` fail on them.
+- A cargo-fuzz target: it is not done.
+- CI for the other crates: the root `Cargo.toml` excludes this directory, so
+  CI builds only the crates that `rc-x509-thin-diff` uses (`core`, `webpki`,
+  `webpki-ffi/capi`). No CI job builds `webpki-ffi/jni` or runs
+  `run-jvm.sh`, and no job builds for Android or iOS.
 - Load-layer differences: `cert::parse` causes the 2 fuzz rejects and the 33
   error-kind differences.
 - Protobuf depth: the envelope decode uses the prost limit 100, as a
