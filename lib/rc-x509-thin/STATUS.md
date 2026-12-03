@@ -64,6 +64,40 @@ builds for armv7-linux-androideabi and i686-linux-android, and the libraries
 import only libc symbols (and `__aeabi_memcpy*` on arm). Not run on a 32-bit
 device: no 32-bit system image is installed.
 
+### Android rerun on fb5bacc (Android session, 2026-12-03)
+
+The root fix clears 90 of the 130 gaps. 40 remain, all wrong rejects (no
+wrong accept):
+
+| Kind | Cases | Cause |
+| --- | ---: | --- |
+| 13 `REQUIRED_EKU` | 19 | FFE EKU `1.3.6.1.4.1.99999.1.1` (placeholder), or anyEKU on issuers |
+| 4 `CERT_MALFORMED` | 8 | pathLenConstraint above 255 (webpki reads a u8) |
+| 1 `MALFORMED_ENVELOPE` | 5 | Leaf SKI missing or not 16 to 64 bytes |
+| 2 `MISSING_LEAF_CERT` | 4 | Leaf AKI or intermediate SKI missing or not 16 to 64 bytes |
+| 6 `SIGNER_IS_CA` | 2 | Leaf and intermediate with the same SKI |
+| 19 `SETUP_ROOT_REJECTED` | 2 | Roots with no extensions (no SKI) |
+
+Production JNI entry (`webpki-ffi/jni`, `std` panic boundary) at `fb5bacc`:
+Rust 1.97.1, NDK 28.0.13004108, API 23, `release-small`. The builds are
+reproducible (the same SHA-256 after a clean rebuild).
+
+| ABI | `.so` | `.so` after `gzip -9` |
+| --- | ---: | ---: |
+| arm64-v8a | 363,576 B | 187,912 B |
+| x86_64 | 399,184 B | 194,729 B |
+| armeabi-v7a (not shipped) | 251,136 B | 163,522 B |
+| x86 (not shipped) | 405,076 B | 214,319 B |
+
+The optional `dd-sdk-android-flags-rust` AAR is 387,848 B. The default flags
+AAR grows by 12,337 B (Kotlin only). The size is near the SDK limit of 200 KB
+gzip, and most of it is the `std` backtrace code of the panic boundary.
+
+Runtime: on an API 36 arm64-v8a emulator, `System.loadLibrary`,
+`nativeVerify` and the `p256Verify` callback work, and the corpus results
+match the list above. The macOS aarch64 host library works in the JVM tests.
+32-bit was not run (the SDKs ship arm64-v8a and x86_64 only).
+
 ### iOS size and FFE corpus run (iOS session, 2026-12-03)
 
 `size/webpki` (`no_std`, no panic boundary) at `851dcb1`, in a minimal arm64
