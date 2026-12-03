@@ -15,10 +15,9 @@
 use rc_x509_client::{
     AbortOnDrop, AppInfo, ShutdownSignal,
     connection::AttestationVerifier,
-    entrypoint::{DEFAULT_APPROX_MAX_CERT_CACHE_BYTES, LibraryEntrypoint, Main},
+    entrypoint::{LibraryEntrypoint, Main},
 };
 use rc_x509_roots::RootCertificate;
-use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -42,12 +41,7 @@ impl TestClientBuilder {
 
         if let Some(ca) = &self.ca {
             cfg_select! {
-                debug_assertions => client = client.with_testing_verifier(
-                    TrustStore::new(
-                        [ca.clone(), ca.clone()],
-                        MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
-                    )
-                ),
+                debug_assertions => client = client.with_testing_root(ca.clone()),
                 _ => panic!("enabling testing roots is only possible in debug builds"),
             };
         }
