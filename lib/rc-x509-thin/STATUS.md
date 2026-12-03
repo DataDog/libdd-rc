@@ -64,6 +64,29 @@ builds for armv7-linux-androideabi and i686-linux-android, and the libraries
 import only libc symbols (and `__aeabi_memcpy*` on arm). Not run on a 32-bit
 device: no 32-bit system image is installed.
 
+### iOS size and FFE corpus run (iOS session, 2026-12-03)
+
+`size/webpki` (`no_std`, no panic boundary) at `851dcb1`, in a minimal arm64
+iOS 15 app (`-dead_strip`, `strip -x`, `-force_load`): IPA +23,594 B, binary
++33,456 B (+23,425 B after `gzip -9`). The production C entry
+(`webpki-ffi/capi`, with the `std` panic boundary) is not measured yet.
+
+FFE corpus at ffe-system-test-data `69afe5b` (iOS and Android give the same
+causes; all are wrong rejects, no wrong accept):
+
+| Cause | Cases | Status |
+| --- | ---: | --- |
+| Root without AKI (Kind 19) | about 100 | Fixed in `fb5bacc` |
+| FFE EKU `1.3.6.1.4.1.99999.1.1` (placeholder) or anyEKU on issuers (Kind 13) | 16 | Open: drop the FFE EKU from the profile, or add it to the Rust EKU rule |
+| SKI or AKI missing or not 16 to 64 bytes (Kind 1, 2) | 9 to 10 | Open: needs an ordered-chain entry (no key-ID lookup) |
+| Leaf and intermediate with the same SKI (Kind 6) | 2 | Open: same fix |
+| pathLenConstraint above 255 (Kind 4) | 8 | webpki limitation (u8) |
+
+The FFE profile (`response-signing/v1/PROFILE.md`) allows absent key IDs and
+takes the chain in header order. The Rust core finds certificates by SKI and
+AKI, as libdd-rc does. The native SDK checks run first, so the Rust core is
+not required to apply the FFE-only rules.
+
 ### Roots without an authorityKeyIdentifier (E2E session, 2026-12-03)
 
 - Option A rejects a trusted root that has no AKI keyIdentifier
