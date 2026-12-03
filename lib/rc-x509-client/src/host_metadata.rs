@@ -82,7 +82,8 @@ impl HostMetadataPublisher {
         WatchStream::from_changes(self.0.subscribe())
     }
 
-    /// Replace the full set of host tags.
+    /// Replace the full set of host tags. Subscribers are notified only if the
+    /// normalised tags differ from the current ones.
     pub fn set_tags(&self, tags: impl IntoIterator<Item = impl AsRef<str>>) {
         let tags = normalise_tags(tags);
         self.0.send_if_modified(|current| {

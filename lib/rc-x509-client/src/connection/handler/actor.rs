@@ -109,10 +109,9 @@ where
         let dispatch_ack = self.dispatch_stream.take().expect("first call");
         let server_messages = self.io.take_recv_stream().expect("first call");
 
-        // The ClientHello carries the latest host metadata, and later changes
-        // are reported as they happen. Subscribe before building it so that no
-        // change is missed; one made in between is reported twice, which is
-        // harmless.
+        // The ClientHello carries a snapshot of the host metadata taken when it
+        // is built. Later changes are reported separately, as they happen.
+        // Subscribe before building it so that no change is missed.
         let host_metadata_changes = self.instance_state.host_metadata().subscribe();
 
         // The first action is to send the connection-opening ClientHello
