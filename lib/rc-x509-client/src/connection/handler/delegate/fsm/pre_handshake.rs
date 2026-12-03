@@ -82,7 +82,11 @@ where
     /// Send a `ClientHello`, (re)starting the handshake and transitioning to
     /// [`Handshaking`] with a freshly generated nonce.
     async fn send_hello(self, reply: &mut IO) -> State<V> {
-        let (nonce, hello) = build_hello(&self.state.app_info, &self.instance_state);
+        let (nonce, hello) = build_hello(
+            &self.state.app_info,
+            &self.instance_state,
+            self.verifier.cert_cache_filter(),
+        );
         retry_send(reply, hello, &self.stop).await;
 
         State::Handshaking(self.into_state(Handshaking(nonce)))
