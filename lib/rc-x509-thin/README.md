@@ -179,6 +179,43 @@ signature.
   `static boolean p256Verify(byte[], byte[], byte[])` in
   `com.datadog.android.flags.internal.signing.RustVerifier`.
 
+### Result codes
+
+`ddrc_webpki::verify`, `ddrc_webpki_verify` and `nativeVerify` return one of
+these values. The values do not change. 0 is the only accept. The SDKs map
+each value to their FFE reason and rule code.
+
+| Value | Name (`DDRC_WEBPKI_*`) | Meaning | Where it comes from |
+| ---: | --- | --- | --- |
+| 0 | `ACCEPTED` | The payload signature is valid, and the chain is valid for the hostname. | All checks pass. |
+| 1 | `MALFORMED_ENVELOPE` | The envelope is not a valid `DetachedSignature`: a protobuf error, a signature of 0 or more than 120 bytes, or a `cert_id` that is not 16 to 64 bytes. | Envelope decode. |
+| 2 | `MISSING_LEAF_CERT` | No certificate in `certs` has the SKI `cert_id`. A leaf that does not load (bad DER, no SKI or AKI) gives this value too. | Leaf lookup. |
+| 3 | `CHAIN_BUILD` | The AKI-to-SKI walk does not reach a trusted root: an issuer is not in `certs` or does not load, or the path has more than 6 intermediates. | Chain walk. |
+| 4 | `CERT_MALFORMED` | A certificate on the path has bad DER, a bad time, a bad extension value, a duplicate extension, an empty EKU, a bad name constraint, or a signature algorithm that is not the same in the TBS and the outer certificate. | webpki. |
+| 5 | `CERT_SIGNATURE_INVALID` | A certificate signature on the path is not valid for the issuer key. | webpki, through the host callback. |
+| 6 | `SIGNER_IS_CA` | The leaf is a CA certificate. | webpki. |
+| 7 | `INTERMEDIATE_NOT_CA` | An intermediate is not a CA certificate. | webpki. |
+| 8 | `CERT_EXPIRED` | `now` is after notAfter of a certificate on the path. | webpki. |
+| 9 | `CERT_FUTURE_VALIDITY` | `now` is before notBefore of a certificate on the path. | webpki. |
+| 10 | `LEAF_NAME_MISMATCH` | The hostname is not in the leaf SAN. | webpki `verify_is_valid_for_subject_name`. |
+| 11 | `CHAIN_NAME_CONSTRAINT` | A name of a certificate breaks the name constraints of an issuer. | webpki. |
+| 12 | `PATH_LEN` | A pathLenConstraint is broken. | webpki. |
+| 13 | `REQUIRED_EKU` | A certificate on the path has an EKU without codeSigning. | webpki (`KeyUsage::required_if_present`). |
+| 14 | `CHAIN_BUILDING_MISMATCH` | The certificates of the walk do not chain by name and signature (webpki `UnknownIssuer`). | webpki. |
+| 15 | `UNSUPPORTED` | A feature that the verifier does not support: a signature algorithm that is not in the given set (mobile: only ECDSA P-256 with SHA-256), an unknown critical extension, a certificate version other than 3, or an unsupported name type. | webpki. |
+| 16 | `CHAIN_WALK_LIMITS` | A webpki budget is used up: signature checks, path build calls, path depth or name-constraint comparisons. | webpki. |
+| 17 | `SIGNATURE` | The payload signature is not valid for the leaf key. | Host callback. |
+| 18 | `INVALID_ARGUMENT` | A bad argument at the entry point: a NULL pointer with a nonzero length, a NULL Java array, or a clock outside 0 to 253,402,300,799 s. | Entry point. |
+| 19 | `SETUP_ROOT_REJECTED` | A trusted root does not load, or webpki cannot use it as a trust anchor. A root needs an SKI and an AKI (the libdd-rc invariant). | Setup. |
+| 20 | `SETUP_HOSTNAME` | The hostname is not a valid DNS name or IP address. | Setup. |
+| 21 | `INTERNAL_ERROR` | The verifier panicked. The panic does not cross the entry point. | Entry point (panic boundary). |
+| 22 | `CALLBACK_MISSING` | The C callback is NULL, or the Java method `p256Verify` is not found (for example, R8 removed it). | Entry point. |
+
+The order of the checks is: entry point arguments, setup, envelope, leaf,
+chain walk, webpki chain rules, hostname, payload signature. The first check
+that fails gives the value. Values 18, 21 and 22 come only from the entry
+points. The Rust API `ddrc_webpki::verify` does not return them.
+
 Rules at the boundary:
 
 - A NULL pointer with a nonzero length, a NULL Java array, or a clock outside

@@ -33,7 +33,10 @@
 extern "C" {
 #endif
 
-/* The result of ddrc_webpki_verify. 0 is accepted; every other value is a reject. */
+/*
+ * The result of ddrc_webpki_verify. 0 is accepted; every other value is a
+ * reject. lib/rc-x509-thin/README.md (Result codes) gives the meaning of each.
+ */
 enum {
   DDRC_WEBPKI_ACCEPTED = 0,
   DDRC_WEBPKI_MALFORMED_ENVELOPE = 1,
