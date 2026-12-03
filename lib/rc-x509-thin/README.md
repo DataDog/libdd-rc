@@ -51,8 +51,9 @@ The implementations in this tree:
 
 ## Why the core does not need rc-crypto
 
-`rc-crypto`, webpki and their crypto providers are not `no_std`. This is the
-size of a full libdd-rc build. The core does not call them. It does the
+`rc-crypto` and its crypto providers are not `no_std`. This is the size of a
+full libdd-rc build. webpki 0.103 is `no_std` and does not need `alloc` for
+`verify_for_usage` (see `webpki/`, option A). The core does not call them. It does the
 X.509 and DER rules itself and calls `Crypto::verify` for each signature.
 Thus the core needs no crypto crate. The platform crypto is already in the
 app.

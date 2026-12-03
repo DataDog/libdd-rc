@@ -1,5 +1,8 @@
 [workspace]
-members = ["core", "jni", "capi", "adapter"]
+members = ["core", "jni", "capi", "adapter", "webpki"]
+# Own workspaces: the adapter turns on webpki aws-lc-rs and alloc, and the
+# size crates must not get the features of the other members.
+exclude = ["webpki-adapter", "size"]
 resolver = "3"
 
 # The size profile: opt-level z, fat LTO, one codegen unit, abort, strip.
