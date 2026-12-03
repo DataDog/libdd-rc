@@ -21,8 +21,13 @@ impl Crypto for RustCrypto {
     }
 }
 
+/// The core group of the rc-detached corpus (ffe-system-test-data
+/// `response-signing/rc-detached`). Set `THIN_FIXTURES_DIR` to that directory.
 fn fixtures() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
+    match std::env::var_os("THIN_FIXTURES_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures"),
+    }
 }
 
 fn concat(dir: &PathBuf, files: &serde_json::Value) -> Vec<u8> {
