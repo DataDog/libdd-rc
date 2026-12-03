@@ -15,24 +15,41 @@
 //! An in-memory cache used to hold [`Certificate`] instances for trust
 //! operations.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
+#[cfg(not(feature = "web"))]
+use std::time::Duration;
+
+#[cfg(not(feature = "web"))]
 use mini_moka::sync::Cache;
+
 use rc_crypto::certificate::id::{CertId, DangerousComparableId};
 use rc_x509_proto_helpers::CertFuseFilter;
 
 use crate::{cert::UntrustedCert, trust_store::CertCache};
 
 /// How long a single cached entry lives if it remains unused.
+#[cfg(not(feature = "web"))]
 const PURGE_AFTER: Duration = Duration::from_hours(24);
+
+/// The cache implementation used by default in this crate:
+/// [`MemoryCertCache`] (mini-moka) natively, [`WebCertCache`] on
+/// wasm32-unknown-unknown where mini-moka's clock cannot run.
+#[cfg(not(feature = "web"))]
+pub type DefaultCertCache = MemoryCertCache;
+
+#[cfg(feature = "web")]
+pub type DefaultCertCache = WebCertCache;
 
 /// Stores [`Certificate`] instances in memory, providing a [`CertCache`]
 /// implementation.
+#[cfg(not(feature = "web"))]
 #[derive(Debug)]
 pub struct MemoryCertCache {
     certs: Cache<DangerousComparableId<'static, CertId>, Arc<UntrustedCert>>,
 }
 
+#[cfg(not(feature = "web"))]
 impl MemoryCertCache {
     /// Construct a [`MemoryCertCache`] that will place a best effort upper
     /// bound on approximated memory usage to `approx_max_bytes`.
@@ -66,6 +83,7 @@ impl MemoryCertCache {
     }
 }
 
+#[cfg(not(feature = "web"))]
 impl CertCache for MemoryCertCache {
     fn insert(&self, cert: UntrustedCert) {
         let cert_id = cert.cert_id().as_dangerous_comparable().into_owned();
@@ -114,13 +132,102 @@ impl CertCache for MemoryCertCache {
 /// Approximate the memory usage of `cert` for cache accounting purposes.
 ///
 /// See [`MemoryCertCache::new()`].
+#[cfg(not(feature = "web"))]
 fn weight_estimator(der_len: usize) -> u32 {
     // Approximately account for overhead by applying a 25% multiplier; the DER
     // slice is not the only data in an `UntrustedCert`.
     u32::try_from((der_len * 5) / 4).unwrap_or(u32::MAX)
 }
 
+/// A simple bounded in-memory [`CertCache`] for wasm32-unknown-unknown.
+///
+/// mini-moka (the native cache) reads the clock on every operation to
+/// enforce time-to-idle, and the standard-library clock is unimplemented on
+/// wasm32-unknown-unknown. This cache instead bounds the entry count: when
+/// full, inserting evicts an arbitrary entry. This is acceptable for the
+/// web, where a page hosts at most one client with at most a handful of
+/// certificates, and where the native cache's protections against
+/// SKI-duplication eviction attacks are far less relevant.
+#[cfg(feature = "web")]
+#[derive(Debug)]
+pub struct WebCertCache {
+    certs: std::sync::Mutex<
+        std::collections::HashMap<DangerousComparableId<'static, CertId>, Arc<UntrustedCert>>,
+    >,
+    /// Upper bound on the number of cached entries.
+    max_entries: usize,
+}
+
+#[cfg(feature = "web")]
+impl WebCertCache {
+    /// Construct a cache holding at most `approx_max_bytes / 4096` entries
+    /// (approximately mirroring the native cache's byte-based bound at a
+    /// typical certificate size).
+    pub fn new(approx_max_bytes: u64) -> Self {
+        Self {
+            certs: std::sync::Mutex::new(std::collections::HashMap::new()),
+            max_entries: (approx_max_bytes / 4096).clamp(1, 1024) as usize,
+        }
+    }
+}
+
+#[cfg(feature = "web")]
+impl CertCache for WebCertCache {
+    fn insert(&self, cert: UntrustedCert) {
+        let cert_id = cert.cert_id().as_dangerous_comparable().into_owned();
+        let cert = Arc::new(cert);
+
+        let mut certs = self.certs.lock().expect("cache lock poisoned");
+        if certs.len() >= self.max_entries && !certs.contains_key(&cert_id) {
+            // Evict an arbitrary entry to make room.
+            if let Some(victim) = certs.keys().next().cloned() {
+                certs.remove(&victim);
+            }
+        }
+        certs.insert(cert_id, cert);
+    }
+
+    fn get<'a>(&self, cert_id: &CertId) -> Option<Arc<UntrustedCert>> {
+        let got = self
+            .certs
+            .lock()
+            .expect("cache lock poisoned")
+            .get(&cert_id.as_dangerous_comparable().into_owned())
+            .cloned();
+
+        if let Some(cert) = &got {
+            // Invariant: any returned certificate MUST have the same cert ID
+            // as the query value, else this mapping is invalid.
+            assert_eq!(
+                cert.cert_id().as_dangerous_comparable(),
+                cert_id.as_dangerous_comparable()
+            );
+        }
+
+        got
+    }
+
+    fn remove<'a>(&self, cert_id: &CertId) {
+        self.certs
+            .lock()
+            .expect("cache lock poisoned")
+            .remove(&cert_id.as_dangerous_comparable().into_owned());
+    }
+
+    fn fingerprint(&self) -> Option<CertFuseFilter> {
+        let certs = self
+            .certs
+            .lock()
+            .expect("cache lock poisoned")
+            .values()
+            .cloned()
+            .collect::<Vec<_>>();
+        CertFuseFilter::new(certs.iter().map(|v| v.cert_id()))
+    }
+}
+
 #[cfg(test)]
+#[cfg(all(test, not(feature = "web")))]
 mod tests {
     use std::{
         collections::HashMap,

@@ -240,7 +240,7 @@ mod tests {
 
     use crate::{
         chain::tests::{ChainError, InvalidChain, arbitrary_invalid_chain},
-        trust_store::{cache::MemoryCertCache, tests::arbitrary_ordered_root_set},
+        trust_store::{cache::DefaultCertCache, tests::arbitrary_ordered_root_set},
     };
 
     use super::*;
@@ -351,7 +351,7 @@ mod tests {
     }
 
     fn test_prop_verify(roots: RootSet<2>, chain: TestChain, data: &[u8]) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         let store = TrustStore::new(roots.into_array(), cache);
 
         // Populate the trust store with all the intermediates & leaf
@@ -379,7 +379,7 @@ mod tests {
     }
 
     fn test_prop_invalid_chain(roots: RootSet<2>, chain: InvalidChain) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         let store = TrustStore::new(roots.into_array(), cache);
 
         // Populate the trust store with all the intermediates & leaf
@@ -438,7 +438,7 @@ mod tests {
         mutator: MissingIntermediate,
         drop_leaf: bool,
     ) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         let store = TrustStore::new(roots.into_array(), cache);
 
         // Maybe include the leaf in the iterator that adds to the local cache.
@@ -499,7 +499,7 @@ mod tests {
     }
 
     fn test_prop_bad_signature(roots: RootSet<2>, chain: TestChain, data: &[u8], sig: Signature) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         let store = TrustStore::new(roots.into_array(), cache);
 
         // Populate the trust store with all the intermediates & leaf

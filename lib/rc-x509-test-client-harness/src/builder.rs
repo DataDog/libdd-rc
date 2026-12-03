@@ -18,7 +18,7 @@ use rc_x509_client::{
     entrypoint::{DEFAULT_APPROX_MAX_CERT_CACHE_BYTES, LibraryEntrypoint, Main},
 };
 use rc_x509_roots::RootCertificate;
-use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
+use rc_x509_trust::trust_store::{DefaultCertCache, TrustStore};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -48,7 +48,7 @@ impl TestClientBuilder {
                 debug_assertions => client = client.with_testing_verifier(
                     TrustStore::new(
                         [ca.clone(), ca.clone()],
-                        MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
+                        DefaultCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
                     )
                 ),
                 _ => panic!("enabling testing roots is only possible in debug builds"),
