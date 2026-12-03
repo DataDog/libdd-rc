@@ -1,108 +1,181 @@
-# ddrc-thin: a no_std verify core for `TrustStore::verify`
+# rc-x509-thin: a no_std verify core for `TrustStore::verify`
 
-Status: spike. This crate is not part of the libdd-rc workspace and is not
-for release.
+Status: prototype. It is not ready to merge. See [What is not done](#what-is-not-done).
+
+This directory has two verify cores with the same API scope. Use `ddrc-webpki`
+(option A). `ddrc-thin` (the hand port) is here for comparison, and option A
+uses some of its modules.
 
 ## What the core does
 
-`ddrc-thin` verifies a Remote Config detached signature. It does the same
-checks as libdd-rc commit `15f78ce`:
+`ddrc_webpki::verify` verifies a Remote Config detached signature over a
+payload. It gives the same accept or reject verdict as libdd-rc commit
+`15f78ce`, in the same order:
 
-- `rc_x509_trust::TrustStore::verify`: the leaf lookup by SKI, the AKI-to-SKI
-  chain to a trusted root, the webpki 0.103 chain rules, the codeSigning EKU
-  rule and the DNS SAN pin.
-- The envelope checks of `rc-x509-client` `Active::handle_dispatch`: the
-  `DetachedSignature` protobuf rules of prost and the signature length.
-- The payload signature: ECDSA P-256 with SHA-256, ASN.1 DER.
+1. Setup: each trusted root must load, and the hostname must be a valid
+   `ServerName` (DNS name or IP address).
+2. Envelope: the `DetachedSignature` protobuf, with the prost decode rules.
+   The signature must be 1 to 120 bytes, and `cert_id` 16 to 64 bytes
+   (`rc-x509-client` `Active::handle_dispatch`).
+3. Leaf: the certificate whose SKI is `cert_id`.
+4. Chain: the AKI-to-SKI walk to a trusted root, with at most 6
+   intermediates (`rc-x509-trust` `build_unverified_chain_for`).
+5. Chain rules: webpki `EndEntityCert::verify_for_usage` (EKU codeSigning if
+   present) and `verify_is_valid_for_subject_name`. These are the same calls
+   with the same arguments as `rc-x509-trust` `verify_chain`.
+6. Payload: ECDSA P-256 with SHA-256 over the payload, with the leaf key.
 
-The API scope is `TrustStore::verify` only. The core does not fetch, store
-or rotate certificates. It does not do the RC client state machine.
-
-## Properties
-
-- `#![no_std]`. The core does not allocate. It has no dependencies.
-- The core has no `unsafe` code and no platform code.
-- The core has 1,410 lines of Rust (`core/src`).
-- The release build has no `core::fmt` symbols and no allocator symbols.
+The API scope is `TrustStore::verify` only. The core does not fetch, store or
+rotate certificates. It does not do the RC client state machine.
 
 ## How the crypto goes in
 
-The caller gives the crypto through the `Crypto` trait:
+The core does no crypto. The caller gives it:
 
-```rust
-pub trait Crypto {
-    fn verify(&mut self, alg: Algorithm, public_key: &[u8], message: &[u8], signature: &[u8]) -> bool;
-    fn p256_only(&self) -> bool { false }
-}
-```
+- `algs: &[&dyn SignatureVerificationAlgorithm]`: the certificate signature
+  algorithms. This is the rustls-pki-types trait that webpki uses. A mobile
+  build gives one implementation, ECDSA P-256 with SHA-256, that calls the
+  platform crypto. webpki rejects a chain that uses another algorithm.
+- `payload_ok: &mut dyn FnMut(key, message, signature) -> bool`: the payload
+  signature check.
+- The certificates, through the `CertSource` trait of `ddrc-thin`, and the
+  clock as Unix seconds.
 
-The core parses the DER and selects the algorithm. The `Crypto`
-implementation does the math and the key checks. The caller also gives the
-certificates through the `CertSource` trait, and the clock as Unix seconds.
-
-The implementations in this tree:
-
-| Crate | Crypto |
-| --- | --- |
-| `adapter` | aws-lc-rs, the crypto of libdd-rc. Host only. |
-| `jni` | A callback into `java.security` (Android). |
-| `capi` | A C function pointer, `ddthin_verify_fn` (iOS: CryptoKit). |
-| `core/tests` | The RustCrypto `p256` crate. Test only. |
+`size/webpki/src/lib.rs` shows a C callback that implements both.
+`webpki-adapter/` uses the webpki aws-lc-rs algorithms, which are the
+algorithms of libdd-rc.
 
 ## Why the core does not need rc-crypto
 
-`rc-crypto` and its crypto providers are not `no_std`. This is the size of a
-full libdd-rc build. webpki 0.103 is `no_std` and does not need `alloc` for
-`verify_for_usage` (see `webpki/`, option A). The core does not call them. It does the
-X.509 and DER rules itself and calls `Crypto::verify` for each signature.
-Thus the core needs no crypto crate. The platform crypto is already in the
-app.
+libdd-rc loads certificates with `rc-crypto` (x509-parser and aws-lc-rs).
+These crates are not `no_std`, and most of the size of a full libdd-rc
+build comes from them. The core does not use them:
 
-## Features
+- webpki 0.103 and rustls-pki-types are `no_std`. `verify_for_usage` does
+  not need the `alloc` feature.
+- The certificate load rules that libdd-rc takes from x509-parser (SKI, AKI,
+  serial, validity range) come from `ddrc-thin` `cert::parse`.
+- The crypto comes from the caller (see above).
 
-- Default: ECDSA P-256 with SHA-256 only (the mobile builds).
-- `all-algs`: the other algorithms of libdd-rc
-  `ALLOWED_SIGNATURE_ALGORITHMS`.
-- `ip-hosts`: IP address hostnames and iPAddress name constraints.
+RSA in webpki needs `alloc`. The mobile builds do not use RSA.
+
+## Layout
+
+| Path | Content |
+| --- | --- |
+| `webpki/` | `ddrc-webpki`, option A. `no_std`, no `alloc`. |
+| `core/` | `ddrc-thin`, the hand port. Option A uses its envelope decode, `cert::parse`, `CertSource` and `Kind`. |
+| `size/` | Two `cdylib` crates with the same C entry point and callback, one on each core. They measure the size in the same way. Own workspace. |
+| `webpki-adapter/` | The `diff-run` adapter for option A (host only). Own workspace, because it turns on the webpki `aws-lc-rs` and `alloc` features. |
+| `adapter/`, `jni/`, `capi/` | The `diff-run` adapter and the Android and iOS entry points of the hand port. |
 
 ## Test results
 
-The test corpus is ffe-system-test-data `response-signing/rc-detached`,
-commit `85fba72` (1,442 cases). The harness is `ci/rc-detached-vectors`
-`diff-run`, with libdd-rc `15f78ce` as ground truth.
+The tests use the rc-detached corpus. It is not in this repository:
 
-| Build | Profile | Corpus: verdict / error-kind differences | Fuzz, 60,000 inputs, seed 1 |
-| --- | --- | ---: | ---: |
-| `thin-adapter` (`all-algs`, `ip-hosts`) | `libdd-rc` | 0 / 33 | 0 / 1,965 |
-| `thin-adapter --p256-only` | `mobile-p256` | 0 / 33 | 0 / 1,965 |
-| mobile build (`--no-default-features`) | `mobile-p256` | 0 / 169 | 0 / 2,651 |
+- Corpus: ffe-system-test-data `response-signing/rc-detached`, commit `85fba72`, 1,442 cases.
+- Harness: `ci/rc-detached-vectors` `diff-run`, with the libdd-rc `15f78ce` adapter as ground truth.
+- Probes: 11 inputs made for the review, from
+  `ci/rc-detached-vectors/src/bin/probe.rs`. They are not in the corpus yet.
 
-The verdict (accept or reject) is the same as libdd-rc for all inputs. An
-error-kind difference is a different reject reason for the same reject. The
-mobile build has more of them, because it rejects IP address hostnames as
-`Setup:Hostname`. The core group (`vectors.json`, 20 cases) passes with and
-without the features.
+A verdict difference is a different accept or reject. An error-kind
+difference is a different reason for the same reject.
+
+| Check | Option A | Hand port, with the review fixes |
+| --- | --- | --- |
+| Corpus, verdict / error-kind differences | 0 / 33 | 0 / 33 |
+| Fuzz, 60,000 inputs, seed 1 | 0 verdict differences | 0 verdict differences |
+| Fuzz, 60,000 inputs, seed 2 | 2 wrong rejects | 2 wrong rejects (the same inputs) |
+| Probes | 11 of 11 match libdd-rc | 9 of 11: the K5 chain is rejected, and the K8 root is accepted |
+
+The two builds have the same 33 error-kind differences and the same 2 fuzz
+rejects. They come from `cert::parse`, which both builds use. The chain
+rules are not the cause.
 
 ## Size
 
-These are the results of the 2026-12-01 size study (Rust 1.97.1, NDK 28.2,
-arm64):
+Measured on 2026-12-03 with the `size/` crates: target
+`aarch64-unknown-linux-gnu`, stable Rust 1.97.0, profile `release-small`
+(`opt-level = "z"`, fat LTO, one codegen unit, `panic = "abort"`, symbols
+stripped), `-Cforce-unwind-tables=no`, linked with rust-lld.
 
-- Android `libddthin.so`: 15,208 B (9,304 B gzip). `.text`: 11,172 B.
-- App delta, with the Kotlin or Swift wrapper and the platform crypto calls:
-  +16.3 to 17.2 KiB Android download, +14.4 to 14.5 KiB iOS IPA.
-- For comparison, the smallest full libdd-rc build is +379 KiB (Android) and
-  +434 KiB (iOS).
+| Core | `.so` | `.so` after `gzip -9` |
+| --- | ---: | ---: |
+| Option A (`ddrc-webpki`) | 42,800 B | 25,596 B |
+| Hand port (`ddrc-thin`) | 15,528 B | 9,344 B |
 
-The device sizes were not measured again for this tree. The build host has
-no Android NDK and no Xcode. On the host (x86_64 Linux, Rust 1.97.0,
-`release-small`), the JNI `.so` is 22,264 B (11,506 B gzip).
+Notes:
+
+- Option A is larger because of webpki. In the x86_64 host build of option
+  A, webpki is 25.6 KB of the code. Of this, `RevocationOptions::check` (the
+  CRL check) is 7.3 KB, and the core never uses it. `cert::parse` is 4.4 KB
+  and repeats some webpki checks.
+- Not measured: nightly `-Zbuild-std` with `panic=immediate-abort`, because
+  the standard library sources need 22 crates that are not in the local
+  cache. In an earlier size study this changed the Android size by 0.9 KiB.
+- Not measured: Android and iOS. The build host has no NDK and no Xcode. The
+  hand port on Android arm64 was 15,208 B (9,304 B gzip), close to its
+  aarch64 Linux size above.
+- Estimate, not measured: option A adds about +30 KiB to an Android download
+  and about +28 KiB to an iOS IPA. The hand port measured +16.3 to 17.2 KiB
+  and +14.4 to 14.5 KiB. The smallest full libdd-rc build measured +379 KiB
+  and +434 KiB.
 
 ## Build and test
 
+Run these commands in `lib/rc-x509-thin`. The repository pins Rust 1.97.1.
+
 ```bash
-cargo build --release
+# Option A.
+cargo build --release -p ddrc-webpki
+
+# The hand port and its core group test (20 cases from the corpus).
 THIN_FIXTURES_DIR=<ffe-system-test-data>/response-signing/rc-detached \
   cargo test --release -p ddrc-thin
-cargo build --release -p ddrc-thin-adapter
+
+# Size: install the target, then build the two size crates.
+rustup target add aarch64-unknown-linux-gnu
+cd size
+PATH="$(dirname "$(find "$(rustc --print sysroot)" -name rust-lld | head -1)"):$PATH" \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=rust-lld \
+RUSTFLAGS="-Clinker-flavor=ld.lld -Cforce-unwind-tables=no" \
+  cargo build --profile release-small --target aarch64-unknown-linux-gnu
+cd ..
+
+# Parity: build the option A adapter, then run diff-run in ffe-system-test-data.
+(cd webpki-adapter && cargo build --release)
 ```
+
+```bash
+# In ffe-system-test-data:
+T=ci/rc-detached-vectors/target/release
+A=<this directory>/webpki-adapter/target/release/webpki-adapter
+cargo build --release --manifest-path ci/rc-detached-vectors/Cargo.toml --bin diff-run --bin adapter-libdd-rc
+$T/diff-run corpus response-signing/rc-detached \
+  --adapter "libdd-rc=$T/adapter-libdd-rc" \
+  --adapter "optA=$A" --adapter "optA-p256=$A --p256-only" --profile optA-p256=mobile-p256
+$T/diff-run fuzz response-signing/rc-detached --iterations 60000 --seed 2 --adapter "optA=$A"
+```
+
+Build each crate with `-p`, or in its own directory. A plain
+`cargo build --release` in this directory also builds `adapter/`, and Cargo
+then turns on the `all-algs` and `ip-hosts` features of `ddrc-thin` for every
+crate.
+
+## What is not done
+
+- In-repository tests: option A has no test in this repository. The parity
+  evidence is in ffe-system-test-data. A differential test against
+  `rc_x509_trust::TrustStore::verify` and a cargo-fuzz target are needed.
+- CI: the root `Cargo.toml` excludes this directory, so no CI job builds or
+  tests it. The `ddrc-thin` files have no license header, and `cargo fmt`
+  and `cargo clippy -D warnings` fail on them.
+- Load-layer differences: `cert::parse` causes the 2 fuzz rejects and the 33
+  error-kind differences.
+- Protobuf depth: the envelope decode uses the prost limit 100, as a
+  standalone `DetachedSignature` decode. A production client decodes the
+  envelope inside `ServerToClient`, where the limit is 98.
+- Size: the CRL code (7.3 KB) and the checks in `cert::parse` that webpki
+  repeats.
+- Mobile entry points: `jni/` and `capi/` call the hand port. They do not
+  call option A yet.
