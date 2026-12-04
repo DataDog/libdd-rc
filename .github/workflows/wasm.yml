@@ -106,3 +106,30 @@ wasm-bindgen:
       run: |
         CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
           cargo test -p rc-x509-wasm --target wasm32-unknown-unknown
+
+# Build the datadog:x509/client Component-Model artifact (WIT path,
+# wasm32-wasip2) and run its Node golden + conformance test.
+#
+# The build script performs the full gate itself: the wasm-tools import
+# check (export datadog:x509/client@0.1.0, WASI-only imports), jco
+# transpile and the smoke test; this job additionally runs the golden
+# test. wasm-tools is installed from crates.io pinned to the house
+# version used by the libdatadog remote-config component POC.
+wit-component:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - name: Install Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install toolchain
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang llvm
+        rustup target add wasm32-wasip2
+        cargo install wasm-tools --locked --version 1.258.0
+    - name: Build, verify and smoke-test the component
+      run: scripts/wit/build.sh
+    - name: Golden + conformance test
+      run: node scripts/wit/test.mjs

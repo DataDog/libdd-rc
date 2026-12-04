@@ -26,10 +26,21 @@ command -v wasm-tools >/dev/null 2>&1 || {
   exit 1
 }
 
-LLVM_BIN="${E2E_LLVM_DIR:-/opt/homebrew/opt/llvm/bin}"
-if [ ! -x "$LLVM_BIN/llvm-ar" ]; then
-  echo "error: $LLVM_BIN/llvm-ar not found — install homebrew llvm or set E2E_LLVM_DIR" >&2
-  exit 1
+# A wasm-capable ar is required (macOS: the system ar rejects wasm objects,
+# producing an empty ring archive). On Linux the distribution llvm works via
+# E2E_LLVM_DIR; on macOS the default is homebrew.
+if [ "$(uname -s)" = "Darwin" ]; then
+  LLVM_BIN="${E2E_LLVM_DIR:-/opt/homebrew/opt/llvm/bin}"
+  if [ ! -x "$LLVM_BIN/llvm-ar" ]; then
+    echo "error: $LLVM_BIN/llvm-ar not found — install homebrew llvm or set E2E_LLVM_DIR" >&2
+    exit 1
+  fi
+else
+  LLVM_BIN="${E2E_LLVM_DIR:-$(dirname "$(command -v llvm-ar || echo /usr/bin/llvm-ar)")}"
+  if [ ! -x "$LLVM_BIN/llvm-ar" ] || [ ! -x "$LLVM_BIN/clang" ]; then
+    echo "error: $LLVM_BIN/{llvm-ar,clang} not found — install clang+llvm or set E2E_LLVM_DIR" >&2
+    exit 1
+  fi
 fi
 export CC_wasm32_wasip2="$LLVM_BIN/clang"
 export AR_wasm32_wasip2="$LLVM_BIN/llvm-ar"
@@ -62,4 +73,41 @@ echo "==> npm install"
 echo "==> smoke"
 node "$HERE/hello.mjs"
 
-echo "==> done: $HERE/out/rcx509.js"
+echo "==> artifacts + manifest"
+ART="$HERE/artifacts"
+mkdir -p "$ART"
+cp "$component" "$ART/rc-x509.component.wasm"
+python3 - "$component" "$ART" "$REPO_ROOT/lib/rc-x509-wasm" "$TARGET" <<'PYART'
+import hashlib, json, subprocess, sys
+
+component, art, crate, target = sys.argv[1:5]
+component_bytes = open(component, "rb").read()
+
+# The license list covers exactly the registry-sourced dependencies of the
+# component feature set (mirrors the libdatadog remote-config build).
+metadata = json.loads(subprocess.run(
+    ["cargo", "metadata", "--locked", "--format-version", "1", "--features", "component"],
+    capture_output=True, text=True, check=True, cwd=crate,
+).stdout)
+rows = ["name,version,license,repository"]
+for pkg in sorted(
+    (p for p in metadata["packages"] if p.get("source")),
+    key=lambda p: (p["name"], p["version"]),
+):
+    rows.append(",".join(json.dumps(x or "") for x in
+        [pkg["name"], pkg["version"], pkg.get("license"), pkg.get("repository")]))
+open(f"{art}/LICENSE-3rdparty.csv", "w").write("\n".join(rows) + "\n")
+
+manifest = {
+    "world": "datadog:x509@0.1.0",
+    "target": target,
+    "sourceRev": subprocess.run(["git", "rev-parse", "HEAD"],
+        capture_output=True, text=True, check=True, cwd=crate).stdout.strip(),
+    "sha256": hashlib.sha256(component_bytes).hexdigest(),
+    "bytes": len(component_bytes),
+}
+open(f"{art}/manifest.json", "w").write(json.dumps(manifest, indent=2) + "\n")
+print(f"component {manifest['sha256']} ({manifest['bytes']} bytes)")
+PYART
+
+echo "==> done: $HERE/out/rcx509.js (artifacts: $ART)"
