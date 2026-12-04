@@ -131,7 +131,7 @@ impl From<ClientToServer> for Bytes {
                 app_name: app_name.to_string(),
                 app_version: app_version.to_string(),
                 metadata_snapshot: Some(v1::MetadataSnapshot {
-                    host_tags: metadata.tags().to_vec(),
+                    host_tags: metadata.tags().iter().cloned().collect(),
                     // TODO: report integration metadata.
                     integration_metadata: Default::default(),
                 }),

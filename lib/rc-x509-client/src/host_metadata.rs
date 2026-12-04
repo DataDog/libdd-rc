@@ -16,7 +16,7 @@
 //! only the host tags ("key:value" strings), used by the backend for RPC
 //! targeting.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use futures::Stream;
 use tokio::sync::watch;
@@ -26,29 +26,28 @@ use tokio_stream::wrappers::WatchStream;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[cfg_attr(test, derive(proptest_derive::Arbitrary))]
 pub struct HostMetadata {
-    /// The normalised host tags, see [`normalise_tags()`].
+    /// The normalised host tags, see [`normalise_tags()`]. Being a set, they
+    /// are always unique and sorted lexicographically by byte value.
     #[cfg_attr(test, proptest(strategy = "crate::tests::arbitrary_tags()"))]
-    tags: Arc<[String]>,
+    tags: Arc<BTreeSet<String>>,
 }
 
 impl HostMetadata {
     /// The normalised host tags.
-    pub fn tags(&self) -> &[String] {
+    pub fn tags(&self) -> &BTreeSet<String> {
         &self.tags
     }
 }
 
-/// Normalises tags: empty and duplicate strings are dropped, values are then
-/// sorted.
-fn normalise_tags(tags: impl IntoIterator<Item = impl AsRef<str>>) -> Arc<[String]> {
-    let mut tags: Vec<String> = tags
-        .into_iter()
-        .map(|v| v.as_ref().to_owned())
-        .filter(|v| !v.is_empty())
-        .collect();
-    tags.sort_unstable();
-    tags.dedup();
-    tags.into()
+/// Normalises tags into a set: empty strings are dropped, and duplicates
+/// collapse into one. The set orders them lexicographically by byte value.
+fn normalise_tags(tags: impl IntoIterator<Item = impl AsRef<str>>) -> Arc<BTreeSet<String>> {
+    Arc::new(
+        tags.into_iter()
+            .map(|v| v.as_ref().to_owned())
+            .filter(|v| !v.is_empty())
+            .collect(),
+    )
 }
 
 /// Publishes the metadata reported by an `rc-x509-client` instance.
@@ -106,7 +105,10 @@ mod tests {
     #[test]
     fn test_normalise_tags() {
         let got = normalise_tags(["env:prod", "", "app:web", "env:prod", "env:staging"]);
-        assert_eq!(*got, ["app:web", "env:prod", "env:staging"]);
+        assert_eq!(
+            Vec::from_iter(got.iter()),
+            ["app:web", "env:prod", "env:staging"]
+        );
     }
 
     #[test]
@@ -127,7 +129,10 @@ mod tests {
         publisher.set_tags(["env:prod", "host:a"]);
         assert!(rx.has_changed().unwrap());
         rx.mark_unchanged();
-        assert_eq!(publisher.latest().tags(), ["env:prod", "host:a"]);
+        assert_eq!(
+            Vec::from_iter(publisher.latest().tags()),
+            ["env:prod", "host:a"]
+        );
 
         // The same set, in a different order, with a duplicate.
         publisher.set_tags(["host:a", "env:prod", "env:prod"]);
@@ -135,7 +140,10 @@ mod tests {
 
         publisher.set_tags(["env:prod", "host:b"]);
         assert!(rx.has_changed().unwrap());
-        assert_eq!(publisher.latest().tags(), ["env:prod", "host:b"]);
+        assert_eq!(
+            Vec::from_iter(publisher.latest().tags()),
+            ["env:prod", "host:b"]
+        );
     }
 
     #[tokio::test]
@@ -152,7 +160,7 @@ mod tests {
         publisher.set_tags(["env:staging"]);
 
         let metadata = changes.next().await.expect("publisher is alive");
-        assert_eq!(metadata.tags(), ["env:staging"]);
+        assert_eq!(Vec::from_iter(metadata.tags()), ["env:staging"]);
     }
 
     #[tokio::test]
@@ -176,6 +184,9 @@ mod tests {
         }
 
         /// Duplicate tags are collapsed into one, without changing the output.
+        /// (The set type rules out duplicates and keeps the order, so this
+        /// checks that every tag survives and that duplicating the input
+        /// doesn't change the output.)
         #[test]
         fn prop_normalise_collapses_duplicates(
             tags in prop::collection::vec(any::<String>(), 0..16),
@@ -183,9 +194,9 @@ mod tests {
             let doubled: Vec<_> = tags.iter().chain(tags.iter()).cloned().collect();
             let out = normalise_tags(&doubled);
 
-            // No duplicates are present in the output
-            for pair in out.windows(2) {
-                prop_assert!(pair[0] < pair[1], "duplicate or unsorted: {:?}, {:?}", pair[0], pair[1]);
+            // Every non-empty input tag is in the output
+            for tag in tags.iter().filter(|v| !v.is_empty()) {
+                prop_assert!(out.contains(tag), "missing tag: {:?}", tag);
             }
 
             // Duplicates in the input don't change the output

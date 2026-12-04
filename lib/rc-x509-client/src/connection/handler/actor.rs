@@ -292,7 +292,7 @@ mod tests {
             server.recv().await,
             Some(ClientToServer::ClientHello { metadata, .. }) => metadata
         );
-        assert_eq!(metadata.tags(), ["app:web", "env:prod"]);
+        assert_eq!(Vec::from_iter(metadata.tags()), ["app:web", "env:prod"]);
 
         stop.cancel();
         tokio::time::timeout(Duration::from_secs(5), task)

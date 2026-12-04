@@ -55,9 +55,14 @@ mod tests {
         prop::collection::vec(any::<u8>(), size).prop_map(Bytes::from)
     }
 
-    /// Generate an arbitrary list of host tags.
-    pub(crate) fn arbitrary_tags() -> impl Strategy<Value = std::sync::Arc<[String]>> {
-        prop::collection::vec(any::<String>(), 0..8).prop_map(Into::into)
+    /// Generate an arbitrary set of host tags.
+    pub(crate) fn arbitrary_tags()
+    -> impl Strategy<Value = std::sync::Arc<std::collections::BTreeSet<String>>> {
+        prop::collection::btree_set(
+            any::<String>().prop_filter("normalised tags are never empty", |v| !v.is_empty()),
+            0..8,
+        )
+        .prop_map(std::sync::Arc::new)
     }
 
     /// Generate an arbitrary, valid-length [`CertId`].
