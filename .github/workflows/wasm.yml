@@ -70,3 +70,39 @@ jobs:
           done
 
           echo "all FFI symbols present in ${module}"
+
+# Build the wasm-bindgen host adapter (lib/rc-x509-wasm) for
+# wasm32-unknown-unknown, and execute its golden tests headless in Node.
+#
+# Unlike the wasip1-threads gate above, this target requires neither WASI
+# syscalls nor OS threads: everything runs on the JS event loop. The tests
+# run the same client library code as the native suites.
+#
+# NOTE: on macOS runners the ring static library is archived with
+# llvm-ar (the system ar rejects non-mach-o objects); on Linux any
+# ar handles wasm objects, but llvm-ar is used for uniformity.
+wasm-bindgen:
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: |
+        rustup target add wasm32-unknown-unknown
+    - name: Install wasm-bindgen-cli
+      uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-bindgen-cli
+    - name: Install Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Compile checks
+      run: |
+        cargo check -p rc-crypto --no-default-features --features web --target wasm32-unknown-unknown
+        cargo check -p rc-x509-trust --no-default-features --features web --target wasm32-unknown-unknown
+        cargo check -p rc-x509-client --no-default-features --features web --target wasm32-unknown-unknown
+        cargo check -p rc-x509-wasm --target wasm32-unknown-unknown --tests
+    - name: Golden tests (Node, headless)
+      run: |
+        CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner \
+          cargo test -p rc-x509-wasm --target wasm32-unknown-unknown

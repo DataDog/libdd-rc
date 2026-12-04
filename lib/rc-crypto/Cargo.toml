@@ -77,6 +77,9 @@ web = [
     "ring/wasm32_unknown_unknown_js",
     "rcgen/ring",
     "x509-parser/verify",
+    # jiff's wall-clock reading goes through wasm-bindgen on
+    # wasm32-unknown-unknown (std system time is unimplemented there).
+    "jiff/js",
 ]
 fuzzing = ["dep:arbitrary"]
 

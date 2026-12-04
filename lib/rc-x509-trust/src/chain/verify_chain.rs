@@ -487,7 +487,7 @@ mod tests {
             ChainBuildError, MAX_INTERMEDIATES, build_unverified_chain_for,
             tests::{ChainError, InvalidChain, arbitrary_invalid_chain},
         },
-        trust_store::{CertCache, MemoryCertCache, RootSet, tests::arbitrary_ordered_root_set},
+        trust_store::{CertCache, DefaultCertCache, RootSet, tests::arbitrary_ordered_root_set},
     };
 
     use super::*;
@@ -500,6 +500,10 @@ mod tests {
 
     #[test]
     #[cfg(feature = "fips")]
+    /// The native (aws-lc) algorithm list must be FIPS-verified; the web
+    /// (ring) list cannot be, and is instead covered by the build-only
+    /// parity note in this crate's documentation.
+    #[cfg(not(feature = "web"))]
     fn test_all_algos_are_fips() {
         for v in ALLOWED_SIGNATURE_ALGORITHMS {
             assert!(v.fips());
@@ -580,7 +584,7 @@ mod tests {
 
     /// Process a valid chain, expecting success.
     fn test_prop_valid_chain(roots: RootSet<2>, input: TestChain) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
 
         // Populate the cache with all the intermediate certificates.
         for identity in &input.intermediates {
@@ -632,7 +636,7 @@ mod tests {
         };
 
         // Populate the cache.
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         for identity in &chain.intermediates {
             cache.insert(UntrustedCert::from(identity.cert().clone()));
         }
@@ -750,7 +754,7 @@ mod tests {
             SetNameConstraints::new(ns_scenario.clone()).with_leaf_sans(san_scenario.clone());
         let chain = TestChain::build(&CA, n_intermediates, &mutator);
 
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         for identity in &chain.intermediates {
             cache.insert(UntrustedCert::from(identity.cert().clone()));
         }
@@ -798,7 +802,7 @@ mod tests {
     /// Process an invalid chain, expecting the specific error the applied
     /// mutation causes.
     fn test_prop_invalid_chain(roots: RootSet<2>, input: InvalidChain) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         for identity in &input.intermediates {
             cache.insert(UntrustedCert::from(identity.cert().clone()));
         }
@@ -831,7 +835,7 @@ mod tests {
 
     /// Process a valid chain that may exceed the path depth limit.
     fn test_prop_chain_walk_limits(roots: RootSet<2>, input: TestChain) {
-        let cache = MemoryCertCache::new(1024 * 1024);
+        let cache = DefaultCertCache::new(1024 * 1024);
         for identity in &input.intermediates {
             cache.insert(UntrustedCert::from(identity.cert().clone()));
         }

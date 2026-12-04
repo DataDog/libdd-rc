@@ -21,7 +21,7 @@ use libdd_capabilities::{
     ClockCapability, ExecutorCapability, MaybeSend, MaybeSync, SleepCapability, TaskHandle,
 };
 use rc_x509_roots::{R1, R2};
-use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
+use rc_x509_trust::trust_store::{DefaultCertCache as CertCache, TrustStore};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info};
 
@@ -105,7 +105,7 @@ pub struct Main<V, C> {
     capabilities: C,
 }
 
-impl<C> Main<TrustStore<2, MemoryCertCache>, C> {
+impl<C> Main<TrustStore<2, CertCache>, C> {
     /// Construct a new [`Main`] entrypoint, reporting `app_info` to the backend
     /// as part of the connection handshake, using `capabilities` for timers,
     /// clocks and task spawning.
@@ -113,7 +113,7 @@ impl<C> Main<TrustStore<2, MemoryCertCache>, C> {
         // Build the trust store with the specified roots.
         let verifier = TrustStore::new(
             [R1.clone(), R2.clone()],
-            MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
+            CertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
         );
 
         Self {

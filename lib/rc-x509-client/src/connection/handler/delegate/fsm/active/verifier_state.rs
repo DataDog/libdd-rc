@@ -540,7 +540,7 @@ mod tests {
     use proptest::{prelude::*, sample};
     use rc_crypto::certificate::Certificate;
     use rc_x509_test_helpers::test_issuer::{TestCA, TestChain, ValidChain, arbitrary_chain};
-    use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
+    use rc_x509_trust::trust_store::{DefaultCertCache, TrustStore};
     use tokio_util::bytes::Bytes;
 
     static CA: TestCA = TestCA::new();
@@ -633,7 +633,10 @@ mod tests {
 
         // And init a real verifier with the test root to ensure the two work
         // together:
-        let trust_store = TrustStore::new([chain.root()], MemoryCertCache::new(1024 * 1024));
+        let trust_store = rc_x509_trust::trust_store::TrustStore::new(
+            [chain.root()],
+            DefaultCertCache::new(1024 * 1024),
+        );
 
         // Generate a valid signature from this chain:
         let sig = chain.leaf.sign(&input_payload);
@@ -859,7 +862,7 @@ mod tests {
         let mut verifier = DeferredVerifierState::new(DEFERRED_TEST_LIMIT_BYTES);
         let hostname = EndpointHostname::try_from("leaf.itsallbroken.com".to_string()).unwrap();
 
-        let trust_store = TrustStore::new([CA.root_cert()], MemoryCertCache::new(1024 * 1024));
+        let trust_store = TrustStore::new([CA.root_cert()], DefaultCertCache::new(1024 * 1024));
 
         assert_eq!(DEFERRED_TEST_LIMIT_BYTES, verifier.max_pending_bytes);
 
