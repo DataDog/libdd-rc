@@ -34,7 +34,10 @@ pub struct TestClientBuilder {
 impl TestClientBuilder {
     /// Construct the [`TestClient`] according to the current config of `self`.
     pub fn build(self) -> TestClient {
-        let mut client = Main::new(AppInfo::new("test", "0.0.0"));
+        let mut client = Main::new(
+            AppInfo::new("test", "0.0.0"),
+            rc_x509_client::test_support::TestCapabilities::default(),
+        );
 
         if let Some(v) = self.max_deferred_payload_bytes {
             client = client.with_max_deferred_payload_bytes(v);
@@ -71,7 +74,10 @@ impl TestClientBuilder {
         self
     }
 
-    fn do_build<V>(self, client: Main<V>) -> TestClient
+    fn do_build<V>(
+        self,
+        client: Main<V, rc_x509_client::test_support::TestCapabilities>,
+    ) -> TestClient
     where
         V: AttestationVerifier + 'static,
     {

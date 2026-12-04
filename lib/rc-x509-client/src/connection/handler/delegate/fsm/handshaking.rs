@@ -17,6 +17,8 @@ use std::fmt::Debug;
 use rc_crypto::connection_id::{ConnectionId, ConnectionIdInvalid, IdNonce, UntrustedConnectionId};
 use tracing::{debug, error};
 
+use libdd_capabilities::SleepCapability;
+
 use crate::{
     codec::{ClientToServer, DispatchViolation, HandshakeViolation, ProtocolError, ServerToClient},
     connection::{
@@ -39,21 +41,22 @@ impl Handshaking {
     pub(crate) const IS_HANDSHAKE_COMPLETE: bool = false;
 }
 
-impl<IO, V> ServerMessageDelegate<IO, V> for Fsm<Handshaking, V>
+impl<IO, V, C> ServerMessageDelegate<IO, V, C> for Fsm<Handshaking, V, C>
 where
     IO: SendToServer,
     V: AttestationVerifier,
+    C: SleepCapability,
 {
     const IS_HANDSHAKE_COMPLETE: bool = Handshaking::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO) -> State<V, C> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 
-    async fn process(mut self, msg: ServerToClient, reply: &mut IO) -> State<V> {
+    async fn process(mut self, msg: ServerToClient, reply: &mut IO) -> State<V, C> {
         match msg {
             ServerToClient::Ping => {
-                retry_send(reply, ClientToServer::Pong, &self.stop).await;
+                retry_send(&self.sleep, reply, ClientToServer::Pong, &self.stop).await;
                 State::Handshaking(self)
             }
 

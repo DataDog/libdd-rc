@@ -30,14 +30,17 @@ use crate::{
 
 use super::fsm;
 
+use libdd_capabilities::SleepCapability;
+
 /// Handler for [`ServerToClient`] messages (an implementation of
 /// [`ServerMessageDelegate`]).
 #[derive(Debug)]
-pub(crate) struct MessageDelegate<V>(State<V>);
+pub(crate) struct MessageDelegate<V, C>(State<V, C>);
 
-impl<V> MessageDelegate<V>
+impl<V, C> MessageDelegate<V, C>
 where
     V: AttestationVerifier,
+    C: SleepCapability,
 {
     pub(crate) fn new(
         stop: CancellationToken,
@@ -47,11 +50,13 @@ where
         endpoint_hostname: EndpointHostname,
         verifier: V,
         max_deferred_payload_bytes: usize,
+        sleep: C,
     ) -> Self {
         Self(State::PreHandshake(fsm::Fsm::new(
             instance_state,
             stop,
             dispatch,
+            sleep,
             app_info,
             verifier,
             endpoint_hostname,
@@ -62,10 +67,10 @@ where
     /// Process `msg`, reporting any deserialisation error to the server and
     /// otherwise dispatching to the current phase.
     async fn process_impl<IO>(
-        state: State<V>,
+        state: State<V, C>,
         msg: Result<ServerToClient, DecodingError>,
         reply: &mut IO,
-    ) -> State<V>
+    ) -> State<V, C>
     where
         IO: SendToServer,
     {
@@ -98,15 +103,16 @@ where
 
     /// Returns the current lifecycle state.
     #[cfg(test)]
-    pub(super) fn state(&self) -> &State<V> {
+    pub(super) fn state(&self) -> &State<V, C> {
         &self.0
     }
 }
 
-impl<IO, V> ServerMessageDelegate<IO> for MessageDelegate<V>
+impl<IO, V, C> ServerMessageDelegate<IO> for MessageDelegate<V, C>
 where
     IO: SendToServer,
     V: AttestationVerifier,
+    C: SleepCapability,
 {
     async fn send_hello(self, reply: &mut IO) -> Self {
         Self(self.0.send_hello(reply).await)
@@ -147,6 +153,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_support::TestCapabilities;
 
     /// Test handling of a PING server message.
     #[tokio::test]
@@ -161,6 +168,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -188,6 +196,7 @@ mod tests {
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
                 DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+                TestCapabilities::default(),
             )
         };
 
@@ -246,6 +255,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         // The initial state is "pre-handshake":
@@ -324,6 +334,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -361,6 +372,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -527,6 +539,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -575,6 +588,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -633,6 +647,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -696,6 +711,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default().with_verify_ret([Ok(())]),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -738,6 +754,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -808,6 +825,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -872,6 +890,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         // The initial state is "pre-handshake":
@@ -947,6 +966,7 @@ mod tests {
             mock_endpoint_hostname(),
             MockVerifier::default(),
             DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            TestCapabilities::default(),
         );
 
         let (mut client, mut server) = new_io_pair();

@@ -16,7 +16,6 @@ use std::sync::Arc;
 
 use futures::{Stream, pin_mut};
 use rc_x509_proto::protocol::v1;
-use tokio::time::Instant;
 use tokio_stream::StreamExt;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, trace};
@@ -28,10 +27,11 @@ use crate::{
     host_runtime::Connection,
     instance_state::InstanceState,
 };
+use libdd_capabilities::{ClockCapability, SleepCapability};
 
 /// The control loop for a single connection to the RC backend.
 #[derive(Debug)]
-pub(crate) struct ConnectionActor<IO, T, D> {
+pub(crate) struct ConnectionActor<IO, T, D, C> {
     /// The interface through which I/O events can be communicated via the host
     /// application.
     ///
@@ -54,9 +54,13 @@ pub(crate) struct ConnectionActor<IO, T, D> {
 
     /// Client state shared across connections.
     instance_state: Arc<InstanceState>,
+
+    /// The capabilities used by this connection: the sleep capability backs
+    /// send retries, and the clock capability reports connection lifetime.
+    capabilities: C,
 }
 
-impl<IO, T, D> ConnectionActor<IO, T, D>
+impl<IO, T, D, C> ConnectionActor<IO, T, D, C>
 where
     IO: Connection,
 {
@@ -71,6 +75,7 @@ where
         delegate: T,
         dispatch_stream: D,
         instance_state: Arc<InstanceState>,
+        capabilities: C,
     ) -> Self {
         Self {
             io,
@@ -78,30 +83,34 @@ where
             dispatch_stream: Some(dispatch_stream),
             delegate,
             instance_state,
+            capabilities,
         }
     }
 }
 
 #[allow(private_bounds)]
-impl<IO, T, D> ConnectionActor<IO, T, D>
+impl<IO, T, D, C> ConnectionActor<IO, T, D, C>
 where
     IO: Connection,
     T: ServerMessageDelegate<IO>,
     D: Stream<Item = DispatchResult> + 'static,
+    C: SleepCapability + ClockCapability,
 {
     /// Run the connection control loop to completion.
     ///
     /// Use `stop` to request a graceful shutdown of this task.
     pub(crate) async fn run(self) {
-        // Grab the timestamp for connection lifetime reporting later.
-        let start = Instant::now();
+        // Grab the timestamp for connection lifetime reporting later. The
+        // actor is consumed by `run_loop`, so clone what must outlive it.
+        let capabilities = self.capabilities.clone();
+        let start = capabilities.now();
         let instance_state = Arc::clone(&self.instance_state);
 
         // Run the main actor loop.
         self.run_loop().await;
 
         // Record the duration this connection was active.
-        instance_state.set_last_conn_duration(start.elapsed());
+        instance_state.set_last_conn_duration(capabilities.now().duration_since(start));
     }
 
     async fn run_loop(mut self) {
@@ -167,6 +176,7 @@ where
 
         // Forward this response to the server.
         super::delegate::retry_send(
+            &self.capabilities,
             &mut self.io,
             crate::codec::ClientToServer::DispatchResponse {
                 correlation_id: v.correlation_id,
@@ -195,6 +205,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::test_support::TestCapabilities;
 
     /// The actor stops when asked.
     #[tokio::test]
@@ -217,9 +228,11 @@ mod tests {
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
                 DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+                TestCapabilities::default(),
             ),
             dispatch_stream,
             instance_state,
+            TestCapabilities::default(),
         );
 
         let task = tokio::spawn(actor.run());
@@ -256,9 +269,11 @@ mod tests {
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
                 DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+                TestCapabilities::default(),
             ),
             dispatch_stream,
             instance_state,
+            TestCapabilities::default(),
         );
 
         let task = tokio::spawn(actor.run());
@@ -295,9 +310,11 @@ mod tests {
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
                 DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+                TestCapabilities::default(),
             ),
             dispatch_stream,
             instance_state,
+            TestCapabilities::default(),
         );
 
         let task = tokio::spawn(actor.run());
@@ -334,9 +351,11 @@ mod tests {
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
                 DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+                TestCapabilities::default(),
             ),
             dispatch_stream,
             instance_state,
+            TestCapabilities::default(),
         );
 
         // Before the actor runs for the first time, stage the two inputs to
@@ -400,9 +419,11 @@ mod tests {
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
                 DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+                TestCapabilities::default(),
             ),
             dispatch_stream,
             instance_state,
+            TestCapabilities::default(),
         );
 
         let _task = tokio::spawn(actor.run());

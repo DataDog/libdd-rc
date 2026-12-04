@@ -17,6 +17,9 @@
 use std::{sync::Arc, time::Duration};
 
 use futures::{Stream, StreamExt};
+use libdd_capabilities::{
+    ClockCapability, ExecutorCapability, MaybeSend, MaybeSync, SleepCapability, TaskHandle,
+};
 use rc_x509_roots::{R1, R2};
 use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
 use tokio_util::sync::CancellationToken;
@@ -25,7 +28,7 @@ use tracing::{debug, error, info};
 use tokio::pin;
 
 use crate::{
-    AbortOnDrop, ShutdownSignal,
+    ShutdownSignal,
     app_info::AppInfo,
     connection::{
         AttestationVerifier, ConnectionActor, ConnectionEvent, ConnectionUpdate, MessageDelegate,
@@ -57,7 +60,7 @@ pub const DEFAULT_APPROX_MAX_CERT_CACHE_BYTES: usize = 2 * MIB;
 pub(crate) const DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES: usize = 50 * MIB;
 
 /// Defines the library entrypoint that is invoked by the FFI host.
-pub trait LibraryEntrypoint<IO>: std::fmt::Debug + Send + Sync + 'static {
+pub trait LibraryEntrypoint<IO>: std::fmt::Debug + MaybeSend + MaybeSync + 'static {
     /// The "main" function for an instance of the `rc-x509-client` library.
     ///
     /// # Graceful Shutdown
@@ -71,8 +74,8 @@ pub trait LibraryEntrypoint<IO>: std::fmt::Debug + Send + Sync + 'static {
     fn entrypoint(
         self,
         shutdown: ShutdownSignal,
-        conn_events: impl Stream<Item = ConnectionUpdate<IO>> + Send + Sync + 'static,
-    ) -> impl Future<Output = ()> + Send;
+        conn_events: impl Stream<Item = ConnectionUpdate<IO>> + MaybeSend + MaybeSync + 'static,
+    ) -> impl Future<Output = ()> + MaybeSend;
 }
 
 /// The entrypoint for the non-FFI layer of the client library.
@@ -80,7 +83,7 @@ pub trait LibraryEntrypoint<IO>: std::fmt::Debug + Send + Sync + 'static {
 /// This struct exists to provide an indirection point / impl of
 /// [`LibraryEntrypoint`] callable from the FFI layer.
 #[derive(Debug)]
-pub struct Main<V> {
+pub struct Main<V, C> {
     /// Reference counted metadata describing the host application, reported to
     /// the backend in the [`ClientToServer::ClientHello`].
     ///
@@ -95,12 +98,18 @@ pub struct Main<V> {
     /// The maximum total payload size (in bytes) of dispatch requests per
     /// connection that may be pending deferred verification at any one time.
     max_deferred_payload_bytes: usize,
+    /// The platform capabilities used by this entrypoint and the connections
+    /// it drives: sleeping, clocks and task spawning. On native hosts this is
+    /// tokio-backed; a single-threaded wasm host supplies event-loop-backed
+    /// implementations instead.
+    capabilities: C,
 }
 
-impl Main<TrustStore<2, MemoryCertCache>> {
+impl<C> Main<TrustStore<2, MemoryCertCache>, C> {
     /// Construct a new [`Main`] entrypoint, reporting `app_info` to the backend
-    /// as part of the connection handshake.
-    pub fn new(app_info: AppInfo) -> Self {
+    /// as part of the connection handshake, using `capabilities` for timers,
+    /// clocks and task spawning.
+    pub fn new(app_info: AppInfo, capabilities: C) -> Self {
         // Build the trust store with the specified roots.
         let verifier = TrustStore::new(
             [R1.clone(), R2.clone()],
@@ -111,23 +120,25 @@ impl Main<TrustStore<2, MemoryCertCache>> {
             app_info,
             verifier,
             max_deferred_payload_bytes: DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+            capabilities,
         }
     }
 }
 
-impl<V> Main<V> {
+impl<V, C> Main<V, C> {
     /// Replace the signature verifier with `v`, reducing the security of this
     /// client to whatever `v` enforces.
     ///
     /// This is available in debug builds only, for use by test harnesses.
     #[cfg(debug_assertions)]
-    pub fn with_testing_verifier<U>(self, v: U) -> Main<U> {
+    pub fn with_testing_verifier<U>(self, v: U) -> Main<U, C> {
         error!("TESTING MODE: overriding signature verifier - security is reduced");
 
         Main {
             app_info: self.app_info,
             verifier: v,
             max_deferred_payload_bytes: self.max_deferred_payload_bytes,
+            capabilities: self.capabilities,
         }
     }
 
@@ -143,15 +154,16 @@ impl<V> Main<V> {
     }
 }
 
-impl<IO, V> LibraryEntrypoint<IO> for Main<V>
+impl<IO, V, C> LibraryEntrypoint<IO> for Main<V, C>
 where
     IO: Connection,
     V: AttestationVerifier + 'static,
+    C: SleepCapability + ClockCapability + ExecutorCapability + MaybeSend + MaybeSync + 'static,
 {
     async fn entrypoint(
         self,
         shutdown: ShutdownSignal,
-        conn_events: impl Stream<Item = ConnectionUpdate<IO>> + Send + Sync + 'static,
+        conn_events: impl Stream<Item = ConnectionUpdate<IO>> + MaybeSend + MaybeSync + 'static,
     ) {
         let instance_state = Arc::new(InstanceState::default());
 
@@ -163,15 +175,27 @@ where
             "starting rc-x509-client instance"
         );
 
-        // Begin processing the connection events.
-        let conn_events = AbortOnDrop::from(tokio::spawn(handle_connection_events(
+        let Self {
+            app_info,
+            verifier,
+            max_deferred_payload_bytes,
+            capabilities,
+        } = self;
+        let verifier = Arc::new(verifier);
+
+        // Begin processing the connection events. The spawned task is
+        // aborted if the returned handle is dropped (i.e. if the entrypoint
+        // unwinds before shutdown completes), and joined once shutdown is
+        // signalled.
+        let conn_events = capabilities.clone().spawn(handle_connection_events(
             shutdown.clone(),
             conn_events,
             instance_state,
-            self.app_info,
-            Arc::new(self.verifier),
-            self.max_deferred_payload_bytes,
-        )));
+            app_info,
+            verifier,
+            max_deferred_payload_bytes,
+            capabilities.clone(),
+        ));
 
         // Wait forever for the shutdown signal.
         shutdown.wait_for_shutdown().await;
@@ -184,7 +208,8 @@ where
 
         // Wait for the connection event loop to complete, which internally
         // shuts down and waits for for the active connection to complete.
-        if let Err(e) = conn_events.into_inner().await {
+        // Joining consumes the handle, so the task is not aborted here.
+        if let Err(e) = conn_events.join().await {
             error!(error=%e, "connection event loop panic");
         }
 
@@ -198,16 +223,18 @@ where
 ///
 /// `incoming` is closed to signal this function should close any existing
 /// connections and exit.
-async fn handle_connection_events<IO, V>(
+async fn handle_connection_events<IO, V, C>(
     shutdown: ShutdownSignal,
-    incoming: impl Stream<Item = ConnectionUpdate<IO>> + Send + Sync + 'static,
+    incoming: impl Stream<Item = ConnectionUpdate<IO>> + MaybeSend + MaybeSync + 'static,
     instance_state: Arc<InstanceState>,
     app_info: AppInfo,
     verifier: Arc<V>,
     max_deferred_payload_bytes: usize,
+    capabilities: C,
 ) where
     IO: Connection,
     V: AttestationVerifier + 'static,
+    C: SleepCapability + ClockCapability + ExecutorCapability + MaybeSend + MaybeSync + 'static,
 {
     debug!("starting connection event handler");
 
@@ -215,7 +242,7 @@ async fn handle_connection_events<IO, V>(
     //
     // TODO: this assumes the host opens a single connection - this needs to be
     // enforced at the FFI API.
-    let mut active_conn: Option<ActiveConn> = None;
+    let mut active_conn: Option<ActiveConn<C::Handle>> = None;
 
     pin!(incoming);
     loop {
@@ -261,6 +288,7 @@ async fn handle_connection_events<IO, V>(
                     endpoint_hostname,
                     Arc::clone(&verifier),
                     max_deferred_payload_bytes,
+                    capabilities.clone(),
                 );
                 let conn = ConnectionActor::new(
                     io,
@@ -268,8 +296,9 @@ async fn handle_connection_events<IO, V>(
                     delegate,
                     dispatch_stream,
                     Arc::clone(&instance_state),
+                    capabilities.clone(),
                 );
-                let task = tokio::spawn(conn.run());
+                let task = capabilities.spawn(conn.run());
 
                 let old = active_conn.replace(ActiveConn { task, stop });
                 if let Some(v) = old {
@@ -287,19 +316,19 @@ async fn handle_connection_events<IO, V>(
 }
 
 /// A container that holds the active connection.
-struct ActiveConn {
-    task: tokio::task::JoinHandle<()>,
+struct ActiveConn<H: TaskHandle> {
+    task: H,
     stop: CancellationToken,
 }
 
-impl ActiveConn {
+impl<H: TaskHandle> ActiveConn<H> {
     /// Shutdown and wait for the connection control loop to exit.
     async fn stop(self) {
         debug!("stopping connection");
         self.stop.cancel();
 
         debug!("waiting for connection stop");
-        if let Err(e) = self.task.await {
+        if let Err(e) = self.task.join().await {
             error!(error=%e, "connection shutdown failure");
             return;
         }

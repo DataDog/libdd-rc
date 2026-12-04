@@ -20,6 +20,8 @@ use std::sync::Arc;
 use rc_x509_trust::EndpointHostname;
 use tokio_util::sync::CancellationToken;
 
+use libdd_capabilities::SleepCapability;
+
 use crate::{
     app_info::AppInfo,
     codec::{ClientToServer, DispatchViolation, HandshakeViolation, ProtocolError, ServerToClient},
@@ -46,11 +48,12 @@ pub(crate) struct PreHandshake {
     app_info: AppInfo,
 }
 
-impl<V> Fsm<PreHandshake, V> {
+impl<V, C> Fsm<PreHandshake, V, C> {
     pub(crate) fn new(
         instance_state: Arc<InstanceState>,
         stop: CancellationToken,
         dispatch: DispatchPublisher,
+        sleep: C,
         app_info: AppInfo,
         verifier: V,
         endpoint_hostname: EndpointHostname,
@@ -60,6 +63,7 @@ impl<V> Fsm<PreHandshake, V> {
             instance_state,
             stop,
             dispatch,
+            sleep,
             verifier,
             endpoint_hostname,
             max_deferred_payload_bytes,
@@ -72,30 +76,31 @@ impl PreHandshake {
     pub(crate) const IS_HANDSHAKE_COMPLETE: bool = false;
 }
 
-impl<IO, V> ServerMessageDelegate<IO, V> for Fsm<PreHandshake, V>
+impl<IO, V, C> ServerMessageDelegate<IO, V, C> for Fsm<PreHandshake, V, C>
 where
     IO: SendToServer,
     V: AttestationVerifier,
+    C: SleepCapability,
 {
     const IS_HANDSHAKE_COMPLETE: bool = PreHandshake::IS_HANDSHAKE_COMPLETE;
 
     /// Send a `ClientHello`, (re)starting the handshake and transitioning to
     /// [`Handshaking`] with a freshly generated nonce.
-    async fn send_hello(self, reply: &mut IO) -> State<V> {
+    async fn send_hello(self, reply: &mut IO) -> State<V, C> {
         let (nonce, hello) = build_hello(
             &self.state.app_info,
             &self.instance_state,
             self.verifier.cert_cache_filter(),
         );
-        retry_send(reply, hello, &self.stop).await;
+        retry_send(&self.sleep, reply, hello, &self.stop).await;
 
         State::Handshaking(self.into_state(Handshaking(nonce)))
     }
 
-    async fn process(self, msg: ServerToClient, reply: &mut IO) -> State<V> {
+    async fn process(self, msg: ServerToClient, reply: &mut IO) -> State<V, C> {
         match msg {
             ServerToClient::Ping => {
-                retry_send(reply, ClientToServer::Pong, &self.stop).await;
+                retry_send(&self.sleep, reply, ClientToServer::Pong, &self.stop).await;
                 State::PreHandshake(self)
             }
 

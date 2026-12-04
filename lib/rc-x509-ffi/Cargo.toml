@@ -28,6 +28,9 @@ crate-type = ["lib", "staticlib"]
 
 [dependencies]
 futures = "0.3.32"
+# libdd-capabilities from libdatadog; track the rev until it is
+# published to crates.io.
+libdd-capabilities = { git = "https://github.com/DataDog/libdatadog.git", rev = "c77c4db85" }
 rc-x509-client.workspace = true
 rc-x509-proto.workspace = true
 tokio = { version = "1.52.3", features = ["macros", "rt", "sync", "time"] }

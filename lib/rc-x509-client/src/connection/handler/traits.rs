@@ -14,6 +14,8 @@
 
 use std::fmt::Debug;
 
+use libdd_capabilities::{MaybeSend, MaybeSync};
+
 use crate::{
     codec::{ClientToServer, DecodingError, ServerToClient},
     host_runtime::{Connection, ConnectionErr},
@@ -25,10 +27,10 @@ use crate::{
 /// the `reply` handle. Each method consumes `self` and returns the (possibly
 /// different) next delegate state.
 pub(super) trait ServerMessageDelegate<IO: SendToServer>:
-    Debug + Send + Sync + Sized
+    Debug + MaybeSend + MaybeSync + Sized
 {
     /// Send a `ClientHello` handshake message.
-    fn send_hello(self, reply: &mut IO) -> impl Future<Output = Self> + Send + Sync;
+    fn send_hello(self, reply: &mut IO) -> impl Future<Output = Self> + MaybeSend + MaybeSync;
 
     /// Process the request in `msg`, raising a protocol error if it could not
     /// be decoded.
@@ -36,7 +38,7 @@ pub(super) trait ServerMessageDelegate<IO: SendToServer>:
         self,
         msg: Result<ServerToClient, DecodingError>,
         reply: &mut IO,
-    ) -> impl Future<Output = Self> + Send + Sync;
+    ) -> impl Future<Output = Self> + MaybeSend + MaybeSync;
 }
 
 /// A subtype of a [`Connection`] implementation, capable of sending responses
@@ -44,12 +46,12 @@ pub(super) trait ServerMessageDelegate<IO: SendToServer>:
 ///
 /// This trait is automatically implemented for all [`Connection`]
 /// implementations.
-pub(super) trait SendToServer: Debug + Send + Sync {
+pub(super) trait SendToServer: Debug + MaybeSend + MaybeSync {
     /// Attempt to push `reply` to the server.
     fn send(
         &mut self,
         reply: ClientToServer,
-    ) -> impl Future<Output = Result<(), ConnectionErr>> + Send + Sync;
+    ) -> impl Future<Output = Result<(), ConnectionErr>> + MaybeSend + MaybeSync;
 }
 
 impl<T> SendToServer for T

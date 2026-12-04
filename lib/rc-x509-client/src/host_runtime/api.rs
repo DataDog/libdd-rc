@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use futures::Stream;
+use libdd_capabilities::{MaybeSend, MaybeSync};
 use thiserror::Error;
 
 use crate::codec::{ClientToServer, DecodingError, ServerToClient};
@@ -47,13 +48,13 @@ pub enum ConnectionErr {
 }
 
 /// An abstract broker of I/O to the RC delivery backend.
-pub trait Connection: std::fmt::Debug + Send + Sync + 'static {
+pub trait Connection: std::fmt::Debug + MaybeSend + MaybeSync + 'static {
     /// The type of incoming message stream provided by
     /// [`Self::take_recv_stream()`].
     type Incoming: Stream<Item = Result<ServerToClient, DecodingError>>
         + std::fmt::Debug
-        + Send
-        + Sync;
+        + MaybeSend
+        + MaybeSync;
 
     /// Enqueue an outgoing message from this client library to the RC delivery
     /// backend for delivery.
@@ -69,7 +70,7 @@ pub trait Connection: std::fmt::Debug + Send + Sync + 'static {
     fn send(
         &mut self,
         payload: ClientToServer,
-    ) -> impl Future<Output = Result<(), ConnectionErr>> + Send + Sync;
+    ) -> impl Future<Output = Result<(), ConnectionErr>> + MaybeSend + MaybeSync;
 
     /// Obtain the incoming stream of deserialised messages (or a corresponding
     /// deserialisation error) from the RC backend server.

@@ -17,6 +17,7 @@
 // unsafe code.
 #![allow(unsafe_code)]
 
+mod capabilities;
 mod connection;
 mod ctx;
 mod io_handle;

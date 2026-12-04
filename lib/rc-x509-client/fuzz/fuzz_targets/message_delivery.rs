@@ -111,8 +111,11 @@ async fn run(msgs: Vec<ServerToClient>) {
     let (shutdown, shutdown_ctl) = ShutdownSignal::new();
     let (events_tx, events_rx) = mpsc::channel(1);
 
-    let client = Main::new(AppInfo::new("rc-x509-client-fuzz", "0.0.0"))
-        .with_testing_verifier(AlwaysYesVerifier); // Skip signature checks.
+    let client = Main::new(
+        AppInfo::new("rc-x509-client-fuzz", "0.0.0"),
+        rc_x509_client::test_support::TestCapabilities::default(),
+    )
+    .with_testing_verifier(AlwaysYesVerifier); // Skip signature checks.
 
     let driver = tokio::spawn(client.entrypoint(shutdown, ReceiverStream::new(events_rx)));
 
