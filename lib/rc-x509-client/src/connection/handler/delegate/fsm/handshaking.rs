@@ -66,6 +66,8 @@ where
                 State::Handshaking(self)
             }
 
+            ServerToClient::CrlPush(crls) => self.handle_crl_push(reply, crls).await,
+
             ServerToClient::ClientHelloAck {
                 connection_id: proposed_id,
             } => {

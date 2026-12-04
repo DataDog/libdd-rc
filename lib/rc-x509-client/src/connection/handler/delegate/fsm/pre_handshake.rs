@@ -108,6 +108,8 @@ where
                 State::PreHandshake(self)
             }
 
+            ServerToClient::CrlPush(crls) => self.handle_crl_push(reply, crls).await,
+
             // The client has not yet sent the HELLO, so an ACK is a protocol
             // violation.
             ServerToClient::ClientHelloAck { .. } => {
