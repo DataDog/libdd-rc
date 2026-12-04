@@ -64,5 +64,5 @@ rc-x509-ffi = { version = "0.1.0", path = "lib/rc-x509-ffi", default-features = 
 rc-x509-proto = { version = "0.6.0", path = "lib/rc-x509-proto" }
 rc-x509-proto-helpers = { version = "0.1.0", path = "lib/rc-x509-proto-helpers", default-features = false }
 rc-x509-roots = { version = "2.0.0", path = "lib/rc-x509-roots", default-features = false }
-rc-x509-test-helpers = { version = "0.1.2", path = "lib/rc-x509-test-helpers" }
+rc-x509-test-helpers = { version = "0.2.0", path = "lib/rc-x509-test-helpers" }
 rc-x509-trust = { version = "0.4.0", path = "lib/rc-x509-trust", default-features = false }
