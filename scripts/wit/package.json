@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@bytecodealliance/preview2-shim": "^0.32.0",
-    "protobufjs": "^8.8.1"
+    "protobufjs": "^8.8.1",
+    "ws": "^8.23.1"
   }
 }
