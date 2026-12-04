@@ -63,6 +63,20 @@
 mod capabilities;
 mod client;
 mod io;
+mod logs;
 
 pub use client::RcX509Client;
 pub use io::WasmIo;
+
+/// Component-Model export surface: the `datadog:x509/client` interface from
+/// `wit/rc-x509.wit`. Compiled for wasm32-wasip2 with the `component` cargo
+/// feature; the wasm-bindgen adapter above stays the interface of the
+/// wasm32-unknown-unknown build. Layout and constraints follow the
+/// libdatadog remote-config component POC (libdatadog worktree ban-wit).
+
+/// Component-Model export surface: the datadog:x509/client interface from
+/// wit/rc-x509.wit, compiled for wasm32-wasip2 with the component cargo
+/// feature (see src/component/). The wasm-bindgen adapter above stays the
+/// interface of the wasm32-unknown-unknown build.
+#[cfg(feature = "component")]
+mod component;
