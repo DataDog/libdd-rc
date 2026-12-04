@@ -1,0 +1,34 @@
+// A compact, probabilistic set of certificate IDs.
+
+syntax = "proto3";
+package rc.x509.protocol.v1;
+
+option go_package = "github.com/DataDog/libdd-rc/ffi-hosts/go/rcproto/protocol;protocolv1";
+
+// A [binary fuse filter] with 8-bit fingerprints (and an arity of 3) that
+// probabilistically holds a set of certificate IDs.
+//
+// Querying the filter never returns a false negative, but returns a false
+// positive with a probability of ~0.4%.
+//
+// The layout of the filter matches the `BinaryFuse8` type of the [xorf] crate
+// (v0.13), with each certificate ID mapped to a filter key by computing the
+// 64-bit [XXH3] hash (with a seed of 0) of the raw certificate ID bytes.
+//
+// [binary fuse filter]: https://arxiv.org/abs/2201.01174
+// [xorf]: https://crates.io/crates/xorf
+// [XXH3]: https://xxhash.com/
+message CertFuseFilter {
+  // The seed mixed into each filter key when computing fingerprint indexes.
+  uint64 seed = 1;
+
+  // The length of a single segment of the fingerprint array.
+  uint32 segment_length = 2;
+
+  // The total length of all segments a key may be mapped to by the first of
+  // its three hash functions.
+  uint32 segment_count_length = 3;
+
+  // The array of 8-bit fingerprints.
+  bytes fingerprints = 4;
+}

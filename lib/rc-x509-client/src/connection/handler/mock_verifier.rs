@@ -15,6 +15,7 @@
 use std::{collections::VecDeque, sync::Mutex};
 
 use rc_crypto::certificate::id::CertId;
+use rc_x509_proto_helpers::CertFuseFilter;
 use rc_x509_trust::trust_store::VerificationError;
 
 use crate::{Payload, ProdSealed, connection::AttestationVerifier};
@@ -58,6 +59,11 @@ impl AttestationVerifier for MockVerifier {
         U: Iterator<Item = rc_x509_trust::cert::UntrustedCert>,
     {
         // It does nothing!
+    }
+
+    fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+        // There is no certificate cache.
+        None
     }
 }
 

@@ -19,6 +19,7 @@ use std::{sync::Arc, time::Duration};
 
 use mini_moka::sync::Cache;
 use rc_crypto::certificate::id::{CertId, DangerousComparableId};
+use rc_x509_proto_helpers::CertFuseFilter;
 
 use crate::{cert::UntrustedCert, trust_store::CertCache};
 
@@ -98,6 +99,15 @@ impl CertCache for MemoryCertCache {
     fn remove<'a>(&self, cert_id: &CertId) {
         self.certs
             .invalidate(&cert_id.as_dangerous_comparable().into_owned());
+    }
+
+    fn fingerprint(&self) -> Option<CertFuseFilter> {
+        let certs = self
+            .certs
+            .iter()
+            .map(|v| Arc::clone(v.value()))
+            .collect::<Vec<_>>();
+        CertFuseFilter::new(certs.iter().map(|v| v.cert_id()))
     }
 }
 
@@ -337,6 +347,28 @@ mod tests {
                 // stay within the memory bound.
                 assert!(cached_entries.len() < unique_inputs.len());
             }
+        }
+    }
+
+    /// The [`CertFuseFilter`] built from a cache must contain the
+    /// cert ID of every cached certificate.
+    #[test]
+    fn test_fingerprint_filter() {
+        let cache = MemoryCertCache::new(5 * 1024 * 1024); // Big enough for all
+
+        // An empty cache produces a filter.
+        //
+        // No assertion is made on the content - even an empty filter has a
+        // false positive rate.
+        cache.fingerprint().expect("filter construction");
+
+        for cert in CERT_POOL.iter() {
+            cache.insert(UntrustedCert::from(cert.cert().clone()));
+        }
+
+        let filter = cache.fingerprint().expect("filter construction");
+        for cert in CERT_POOL.iter() {
+            assert!(filter.contains(cert.cert().cert_id()));
         }
     }
 

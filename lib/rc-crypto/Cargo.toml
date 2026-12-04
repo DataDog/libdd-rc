@@ -14,7 +14,7 @@
 
 [package]
 name = "rc-crypto"
-version = "0.1.8"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Crypto library for the RC X509 platform"
@@ -23,6 +23,7 @@ repository = "https://github.com/DataDog/libdd-rc"
 [lints]
 workspace = true
 
+# No rc-x509-proto here; use rc-x509-proto-helpers to keep this crate decoupled.
 [dependencies]
 arbitrary = { version = "1", optional = true, features = ["derive"] }
 aws-lc-rs = { version = "1", default-features = false, features = ["alloc"] }
@@ -32,13 +33,13 @@ valuable = { version = "0.1", features = ["derive"] }
 jiff = "1.0.0"
 uuid = { version = "1.24.0", features = ["v8"] }
 tokio-util = "0.7.18"
+pem = "4"
+smallvec = "1.15.1"
+equivalent = "1"
 
 # NOTE: both of these dependencies currently enable non-FIPS crypto backends.
 rcgen = { version = "0.14.8", default-features = false, features = ["pem", "x509-parser"] }
 x509-parser = { version = "0.18" }
-pem = "4"
-smallvec = "1.15.1"
-equivalent = "1"
 
 [dev-dependencies]
 assert_matches = "1.5.0"
@@ -46,7 +47,9 @@ criterion = "0.8"
 hex = "0.4"
 proptest = "1.11"
 static_assertions = "1.1.0"
-rc-x509-test-helpers = { path = "../rc-x509-test-helpers", version = "0.1.1" }
+# Path-only (no version) so cargo strips it on publish, avoiding a publish
+# cycle: rc-x509-test-helpers depends on rc-crypto.
+rc-x509-test-helpers = { path = "../rc-x509-test-helpers" }
 
 [features]
 default = ["fips"]

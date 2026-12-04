@@ -45,7 +45,16 @@ const MIB: usize = 1024 * 1024;
 /// This value should account for the absolute number of live signer certs in
 /// use at any one time, plus any intermediates, else risks unnecessary extra
 /// round trips to obtain evicted, in-use certificates.
-pub const APPROX_MAX_CACHE_BYTES: usize = 2 * MIB;
+pub const DEFAULT_APPROX_MAX_CERT_CACHE_BYTES: usize = 2 * MIB;
+
+/// The default approximate maximum total [`Payload`] size (in bytes) of
+/// dispatch requests per connection that may be held pending deferred
+/// verification (awaiting a missing certificate) at any one time (upper bound
+/// with no preallocation / memory reservation).
+///
+/// Dispatch requests that would exceed this limit are not delivered, and
+/// [`DispatchError::DeferredLimitReached`] is returned to the server.
+pub(crate) const DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES: usize = 50 * MIB;
 
 /// Defines the library entrypoint that is invoked by the FFI host.
 pub trait LibraryEntrypoint<IO>: std::fmt::Debug + Send + Sync + 'static {
@@ -82,6 +91,10 @@ pub struct Main<V> {
     /// The verifier of payload signatures used by all connections driven by
     /// this entrypoint.
     verifier: V,
+
+    /// The maximum total payload size (in bytes) of dispatch requests per
+    /// connection that may be pending deferred verification at any one time.
+    max_deferred_payload_bytes: usize,
 }
 
 impl Main<TrustStore<2, MemoryCertCache>> {
@@ -91,10 +104,14 @@ impl Main<TrustStore<2, MemoryCertCache>> {
         // Build the trust store with the specified roots.
         let verifier = TrustStore::new(
             [R1.clone(), R2.clone()],
-            MemoryCertCache::new(APPROX_MAX_CACHE_BYTES as _),
+            MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
         );
 
-        Self { app_info, verifier }
+        Self {
+            app_info,
+            verifier,
+            max_deferred_payload_bytes: DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+        }
     }
 }
 
@@ -110,7 +127,19 @@ impl<V> Main<V> {
         Main {
             app_info: self.app_info,
             verifier: v,
+            max_deferred_payload_bytes: self.max_deferred_payload_bytes,
         }
+    }
+
+    /// Set the maximum total payload size (in bytes) of dispatch requests per
+    /// connection that may be held pending deferred verification (awaiting a
+    /// missing certificate) at any one time.
+    ///
+    /// Dispatch requests that would exceed this limit are not delivered, and an
+    /// error is returned to the server.
+    pub fn with_max_deferred_payload_bytes(mut self, max: usize) -> Self {
+        self.max_deferred_payload_bytes = max;
+        self
     }
 }
 
@@ -141,6 +170,7 @@ where
             instance_state,
             self.app_info,
             Arc::new(self.verifier),
+            self.max_deferred_payload_bytes,
         )));
 
         // Wait forever for the shutdown signal.
@@ -174,6 +204,7 @@ async fn handle_connection_events<IO, V>(
     instance_state: Arc<InstanceState>,
     app_info: AppInfo,
     verifier: Arc<V>,
+    max_deferred_payload_bytes: usize,
 ) where
     IO: Connection,
     V: AttestationVerifier + 'static,
@@ -229,6 +260,7 @@ async fn handle_connection_events<IO, V>(
                     app_info.clone(), // Refclone
                     endpoint_hostname,
                     Arc::clone(&verifier),
+                    max_deferred_payload_bytes,
                 );
                 let conn = ConnectionActor::new(
                     io,

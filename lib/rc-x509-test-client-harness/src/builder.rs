@@ -15,7 +15,7 @@
 use rc_x509_client::{
     AbortOnDrop, AppInfo, ShutdownSignal,
     connection::AttestationVerifier,
-    entrypoint::{APPROX_MAX_CACHE_BYTES, LibraryEntrypoint, Main},
+    entrypoint::{DEFAULT_APPROX_MAX_CERT_CACHE_BYTES, LibraryEntrypoint, Main},
 };
 use rc_x509_roots::RootCertificate;
 use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
@@ -28,6 +28,7 @@ use crate::client::TestClient;
 #[derive(Debug, Default)]
 pub struct TestClientBuilder {
     ca: Option<RootCertificate>,
+    max_deferred_payload_bytes: Option<usize>,
 }
 
 impl TestClientBuilder {
@@ -35,12 +36,16 @@ impl TestClientBuilder {
     pub fn build(self) -> TestClient {
         let mut client = Main::new(AppInfo::new("test", "0.0.0"));
 
+        if let Some(v) = self.max_deferred_payload_bytes {
+            client = client.with_max_deferred_payload_bytes(v);
+        }
+
         if let Some(ca) = &self.ca {
             cfg_select! {
                 debug_assertions => client = client.with_testing_verifier(
                     TrustStore::new(
                         [ca.clone(), ca.clone()],
-                        MemoryCertCache::new(APPROX_MAX_CACHE_BYTES as _),
+                        MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
                     )
                 ),
                 _ => panic!("enabling testing roots is only possible in debug builds"),
@@ -56,6 +61,13 @@ impl TestClientBuilder {
     /// enabled) else building the client will fail with a compiler error.
     pub fn with_testing_roots(mut self, roots: RootCertificate) -> Self {
         self.ca = Some(roots);
+        self
+    }
+
+    /// Set the maximum total payload size (in bytes) of dispatch requests that
+    /// may be pending deferred verification.
+    pub fn with_max_deferred_payload_bytes(mut self, max: usize) -> Self {
+        self.max_deferred_payload_bytes = Some(max);
         self
     }
 

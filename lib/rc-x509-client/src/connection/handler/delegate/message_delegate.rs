@@ -46,6 +46,7 @@ where
         app_info: AppInfo,
         endpoint_hostname: EndpointHostname,
         verifier: V,
+        max_deferred_payload_bytes: usize,
     ) -> Self {
         Self(State::PreHandshake(fsm::Fsm::new(
             instance_state,
@@ -54,6 +55,7 @@ where
             app_info,
             verifier,
             endpoint_hostname,
+            max_deferred_payload_bytes,
         )))
     }
 
@@ -140,6 +142,7 @@ mod tests {
             mock_verifier::MockVerifier,
         },
         dispatch::new_dispatcher_interconnect,
+        entrypoint::DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         mocks::{io::new_io_pair, mock_endpoint_hostname},
     };
 
@@ -157,6 +160,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -183,6 +187,7 @@ mod tests {
                 AppInfo::new("bananas", "1.0.0"),
                 mock_endpoint_hostname(),
                 MockVerifier::default(),
+                DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
             )
         };
 
@@ -240,6 +245,7 @@ mod tests {
             AppInfo::new("bananas", "opaque 1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         // The initial state is "pre-handshake":
@@ -265,6 +271,7 @@ mod tests {
                 version_info,
                 app_name,
                 app_version,
+                cert_cache_filter,
             }) => {
                 assert_eq!(graceful.as_raw(), 0);
                 assert_eq!(ungraceful.as_raw(), 0);
@@ -274,6 +281,9 @@ mod tests {
                 assert_eq!(app_name.to_string(), "bananas");
                 assert_eq!(app_version.to_string(), "opaque 1.0.0");
                 assert_eq!(client_nonce.len(), 16); // 128 bits of randomness.
+
+                // The mock verifier holds no certificate cache.
+                assert!(cert_cache_filter.is_none());
 
                 client_nonce
             }
@@ -313,6 +323,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -349,6 +360,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -514,6 +526,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -561,6 +574,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -618,6 +632,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -680,6 +695,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default().with_verify_ret([Ok(())]),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -721,6 +737,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -790,6 +807,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
@@ -853,6 +871,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         // The initial state is "pre-handshake":
@@ -927,6 +946,7 @@ mod tests {
             AppInfo::new("bananas", "1.0.0"),
             mock_endpoint_hostname(),
             MockVerifier::default(),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         );
 
         let (mut client, mut server) = new_io_pair();
