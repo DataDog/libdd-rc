@@ -399,6 +399,8 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
     /// placeholder serial of the same length, then replaces the content octets.
     /// The signature is then invalid, but parsing does not check it.
     fn cert_der_with_serial(serial: &[u8]) -> Vec<u8> {
+        // The DER length of the serial must be in the short form.
+        assert!((1..128).contains(&serial.len()), "serial of 1 to 127 bytes");
         let placeholder = vec![0x42; serial.len()];
         let key = rcgen::KeyPair::generate().expect("generate key");
         let mut params = rcgen::CertificateParams::default();
@@ -423,9 +425,10 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
         der
     }
 
-    /// RFC 5280 section 4.1.2.2: an untrusted certificate with a zero or
-    /// negative serial number, or a positive 20-byte value whose DER has 21
-    /// octets, must be rejected as invalid.
+    /// This library rejects an untrusted certificate with a zero or negative
+    /// serial number, or with a positive 20-byte value whose DER has 21 octets.
+    /// RFC 5280 section 4.1.2.2 only asks certificate users to handle a zero or
+    /// negative serial gracefully; this library is stricter.
     #[test]
     fn test_invalid_serial_number_value() {
         let mut leading_zero = vec![0x00, 0x80];
