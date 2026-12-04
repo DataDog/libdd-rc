@@ -885,6 +885,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "http"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
+dependencies = [
+ "bytes",
+ "itoa",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1008,6 +1018,19 @@ name = "libc"
 version = "0.2.190"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce5d3ddc6d3fa000eb1536d85e147bfe31aacaba692ed6a876f95cb7c855be78"
+
+[[package]]
+name = "libdd-capabilities"
+version = "4.0.1"
+source = "git+https://github.com/DataDog/libdatadog.git?rev=c77c4db85#c77c4db85357533d6fa83f39ad046e9229f3558e"
+dependencies = [
+ "anyhow",
+ "bytes",
+ "futures-channel",
+ "futures-util",
+ "http",
+ "thiserror",
+]
 
 [[package]]
 name = "libfuzzer-sys"
@@ -1581,6 +1604,7 @@ dependencies = [
  "assert_matches",
  "futures",
  "hashbrown 0.17.2",
+ "libdd-capabilities",
  "pin-project",
  "proptest",
  "proptest-derive",
@@ -1619,6 +1643,7 @@ dependencies = [
  "assert_matches",
  "cbindgen",
  "futures",
+ "libdd-capabilities",
  "proptest",
  "proptest-derive",
  "rc-x509-client",

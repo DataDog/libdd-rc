@@ -17,6 +17,8 @@ use std::fmt::Debug;
 use tracing::debug;
 
 use crate::connection::handler::SendToServer;
+use libdd_capabilities::SleepCapability;
+
 use crate::{codec::ServerToClient, connection::handler::delegate::state::State};
 
 use super::{Fsm, ServerMessageDelegate};
@@ -33,18 +35,19 @@ impl Error {
     pub(crate) const IS_HANDSHAKE_COMPLETE: bool = true;
 }
 
-impl<IO, V> ServerMessageDelegate<IO, V> for Fsm<Error, V>
+impl<IO, V, C> ServerMessageDelegate<IO, V, C> for Fsm<Error, V, C>
 where
     IO: SendToServer,
     V: Debug + Send + Sync,
+    C: SleepCapability,
 {
     const IS_HANDSHAKE_COMPLETE: bool = Error::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO) -> State<V, C> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 
-    async fn process(self, _msg: ServerToClient, _reply: &mut IO) -> State<V> {
+    async fn process(self, _msg: ServerToClient, _reply: &mut IO) -> State<V, C> {
         debug!("dropping message due to protocol error");
         State::Error(self)
     }

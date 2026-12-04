@@ -14,6 +14,7 @@
 
 use std::fmt::Debug;
 
+use libdd_capabilities::SleepCapability;
 use rc_x509_trust::EndpointHostname;
 
 use crate::{
@@ -26,17 +27,17 @@ use crate::{
 
 /// The current typestate of the [`Fsm`] for the connection.
 #[derive(Debug)]
-pub(crate) enum State<V> {
+pub(crate) enum State<V, C> {
     /// No nonce has been generated and no `ClientHello` has been sent.
-    PreHandshake(Fsm<PreHandshake, V>),
+    PreHandshake(Fsm<PreHandshake, V, C>),
 
     /// The `ClientHello` has been sent and the client is waiting for the
     /// server to return the `ClientHelloAck`.
-    Handshaking(Fsm<Handshaking, V>),
+    Handshaking(Fsm<Handshaking, V, C>),
 
     /// The handshake completed successfully - the connection is accepting
     /// dispatch requests.
-    Active(Fsm<Active, V>),
+    Active(Fsm<Active, V, C>),
 
     /// The connection has experienced a protocol error and all future messages
     /// are ignored.
@@ -57,36 +58,37 @@ pub(crate) enum State<V> {
     ///
     /// [`ClientToServer::ClientProtocolError`]:
     ///     rc_x509_proto::protocol::v1::ClientToServer
-    Error(Fsm<Error, V>),
+    Error(Fsm<Error, V, C>),
 }
 
-impl<V> From<Fsm<PreHandshake, V>> for State<V> {
-    fn from(v: Fsm<PreHandshake, V>) -> Self {
+impl<V, C> From<Fsm<PreHandshake, V, C>> for State<V, C> {
+    fn from(v: Fsm<PreHandshake, V, C>) -> Self {
         Self::PreHandshake(v)
     }
 }
 
-impl<V> From<Fsm<Handshaking, V>> for State<V> {
-    fn from(v: Fsm<Handshaking, V>) -> Self {
+impl<V, C> From<Fsm<Handshaking, V, C>> for State<V, C> {
+    fn from(v: Fsm<Handshaking, V, C>) -> Self {
         Self::Handshaking(v)
     }
 }
 
-impl<V> From<Fsm<Active, V>> for State<V> {
-    fn from(v: Fsm<Active, V>) -> Self {
+impl<V, C> From<Fsm<Active, V, C>> for State<V, C> {
+    fn from(v: Fsm<Active, V, C>) -> Self {
         Self::Active(v)
     }
 }
 
-impl<V> From<Fsm<Error, V>> for State<V> {
-    fn from(v: Fsm<Error, V>) -> Self {
+impl<V, C> From<Fsm<Error, V, C>> for State<V, C> {
+    fn from(v: Fsm<Error, V, C>) -> Self {
         Self::Error(v)
     }
 }
 
-impl<V> State<V>
+impl<V, C> State<V, C>
 where
     V: Debug + Send + Sync,
+    C: SleepCapability,
 {
     /// Send a `ClientHello` handshake message, dispatching to whichever phase
     /// `self` currently is.
@@ -94,7 +96,7 @@ where
     /// # Panics
     ///
     /// Panics if this is not the first call to `self`.
-    pub(crate) async fn send_hello<IO>(self, reply: &mut IO) -> State<V>
+    pub(crate) async fn send_hello<IO>(self, reply: &mut IO) -> State<V, C>
     where
         IO: SendToServer,
         V: AttestationVerifier,
@@ -109,7 +111,7 @@ where
 
     /// Process the decoded `msg`, dispatching to whichever phase `self`
     /// currently is.
-    pub(crate) async fn process<IO>(self, msg: ServerToClient, reply: &mut IO) -> State<V>
+    pub(crate) async fn process<IO>(self, msg: ServerToClient, reply: &mut IO) -> State<V, C>
     where
         IO: SendToServer,
         V: AttestationVerifier,
@@ -125,7 +127,11 @@ where
     /// Log and report a protocol error `reason` to the backend, and
     /// transition to the terminal [`Error`] phase, dispatching to whichever
     /// phase `self` currently is.
-    pub(crate) async fn protocol_error<IO>(self, reply: &mut IO, reason: ProtocolError) -> State<V>
+    pub(crate) async fn protocol_error<IO>(
+        self,
+        reply: &mut IO,
+        reason: ProtocolError,
+    ) -> State<V, C>
     where
         IO: SendToServer,
     {

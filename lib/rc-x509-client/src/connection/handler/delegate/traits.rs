@@ -14,6 +14,8 @@
 
 use std::fmt::Debug;
 
+use libdd_capabilities::{MaybeSend, MaybeSync, SleepCapability};
+
 use crate::{
     codec::ServerToClient,
     connection::handler::{SendToServer, delegate::state::State},
@@ -23,9 +25,11 @@ use crate::{
 ///
 /// Each implementation consumes `self` and returns the (possibly different)
 /// next [`State`].
-pub(crate) trait ServerMessageDelegate<IO, V>: Debug + Send + Sync + Sized
+pub(crate) trait ServerMessageDelegate<IO, V, C>:
+    Debug + MaybeSend + MaybeSync + Sized
 where
     IO: SendToServer,
+    C: SleepCapability,
 {
     #[allow(dead_code)]
     const IS_HANDSHAKE_COMPLETE: bool;
@@ -35,12 +39,15 @@ where
     /// # Panics
     ///
     /// Panics if this is not the first call to `self` (the state machine).
-    fn send_hello(self, reply: &mut IO) -> impl Future<Output = State<V>> + Send + Sync;
+    fn send_hello(
+        self,
+        reply: &mut IO,
+    ) -> impl Future<Output = State<V, C>> + MaybeSend + MaybeSync;
 
     /// Process the decoded `msg`.
     fn process(
         self,
         msg: ServerToClient,
         reply: &mut IO,
-    ) -> impl Future<Output = State<V>> + Send + Sync;
+    ) -> impl Future<Output = State<V, C>> + MaybeSend + MaybeSync;
 }

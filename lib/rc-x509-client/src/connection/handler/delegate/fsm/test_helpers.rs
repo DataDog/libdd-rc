@@ -42,13 +42,14 @@ use crate::{
 /// [`ServerToClient::ClientHelloAck`] response back to `d`.
 ///
 /// Returns the delegate, and the [`ConnectionId`] agreed for the connection.
-pub(crate) async fn do_handshake<V>(
-    d: MessageDelegate<V>,
+pub(crate) async fn do_handshake<V, C>(
+    d: MessageDelegate<V, C>,
     client: &mut MockIO,
     server: &mut MockIOServer,
-) -> (MessageDelegate<V>, ConnectionId)
+) -> (MessageDelegate<V, C>, ConnectionId)
 where
     V: AttestationVerifier,
+    C: libdd_capabilities::SleepCapability,
 {
     let d = d.send_hello(client).await;
 

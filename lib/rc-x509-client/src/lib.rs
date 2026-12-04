@@ -38,6 +38,9 @@ pub use shutdown_signal::*;
 /// internal detail).
 pub use rc_x509_trust::EndpointHostname;
 
+#[cfg(any(test, feature = "fuzzing", feature = "test-capabilities"))]
+pub mod test_support;
+
 #[cfg(test)]
 mod mocks;
 

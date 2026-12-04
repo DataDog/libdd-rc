@@ -64,7 +64,10 @@ pub unsafe extern "C" fn rc_init(
         .expect("version must be valid UTF-8")
         .to_string();
 
-    Box::into_raw(Ctx::new(Main::new(AppInfo::new(app_name, version))))
+    Box::into_raw(Ctx::new(Main::new(
+        AppInfo::new(app_name, version),
+        crate::capabilities::NativeClientCapabilities::default(),
+    )))
 }
 
 /// Stop the client running in [`Ctx`], and release all resources held by

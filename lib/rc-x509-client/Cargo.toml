@@ -26,6 +26,9 @@ workspace = true
 [dependencies]
 arbitrary = { version = "1", optional = true, features = ["derive"] }
 futures = "0.3.32"
+# libdd-capabilities from libdatadog; track the rev until it is
+# published to crates.io.
+libdd-capabilities = { git = "https://github.com/DataDog/libdatadog.git", rev = "c77c4db85" }
 hashbrown = "0.17"
 pin-project = "1.1.13"
 rc-crypto.workspace = true
@@ -55,6 +58,7 @@ static_assertions = "1.1.0"
 tokio = { version = "1.52.3", features = ["test-util"] }
 
 [features]
+test-capabilities = []
 fuzzing = ["dep:arbitrary", "rc-x509-trust/fuzzing", "rc-crypto/fuzzing"]
 default = ["fips"]
 fips = ["rc-x509-trust/fips", "rc-crypto/fips", "rc-x509-proto-helpers/fips"]

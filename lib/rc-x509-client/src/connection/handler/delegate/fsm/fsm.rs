@@ -18,6 +18,8 @@ use rc_x509_trust::{EndpointHostname, cert::UntrustedCertBytes};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, trace, warn};
 
+use libdd_capabilities::SleepCapability;
+
 use crate::{
     codec::{ClientToServer, ProtocolError},
     connection::{
@@ -36,10 +38,13 @@ use super::Error;
 /// A single lifecycle phase of a connection, generic over the phase-specific
 /// `state`.
 #[derive(Debug)]
-pub(crate) struct Fsm<S, V> {
+pub(crate) struct Fsm<S, V, C> {
     pub(super) instance_state: Arc<InstanceState>,
     pub(super) stop: CancellationToken,
     pub(super) dispatch: DispatchPublisher,
+
+    /// The [`SleepCapability`] used to back off between send retries.
+    pub(super) sleep: C,
 
     /// An abstract [`AttestationVerifier`] capable of validating a
     /// cryptographic signature covering a message from the backend.
@@ -56,12 +61,12 @@ pub(crate) struct Fsm<S, V> {
     pub(super) state: S,
 }
 
-impl<S, V> Fsm<S, V>
+impl<S, V, C> Fsm<S, V, C>
 where
     S: Debug,
 {
     /// Transition to a new FSM state.
-    pub(super) fn into_state<U>(self, state: U) -> Fsm<U, V>
+    pub(super) fn into_state<U>(self, state: U) -> Fsm<U, V, C>
     where
         U: Debug,
     {
@@ -71,6 +76,7 @@ where
             instance_state: self.instance_state,
             stop: self.stop,
             dispatch: self.dispatch,
+            sleep: self.sleep,
             verifier: self.verifier,
             endpoint_hostname: self.endpoint_hostname,
             max_deferred_payload_bytes: self.max_deferred_payload_bytes,
@@ -85,9 +91,10 @@ where
         is_handshake_complete: bool,
         io: &mut IO,
         reason: ProtocolError,
-    ) -> State<V>
+    ) -> State<V, C>
     where
         IO: SendToServer,
+        C: SleepCapability,
     {
         warn!(
             error = ?reason,
@@ -96,6 +103,7 @@ where
         );
 
         retry_send(
+            &self.sleep,
             io,
             ClientToServer::ProtocolError {
                 reason,
@@ -116,12 +124,14 @@ where
         self,
         reply: &mut IO,
         certs: Vec<UntrustedCertBytes>,
-    ) -> State<V>
+    ) -> State<V, C>
     where
         IO: SendToServer,
         V: AttestationVerifier,
-        Self: ServerMessageDelegate<IO, V>,
-        State<V>: From<Self>,
+        C: SleepCapability,
+        C: SleepCapability,
+        Self: ServerMessageDelegate<IO, V, C>,
+        State<V, C>: From<Self>,
         S: 'static,
     {
         // As an extra safety net, ensure the FSM never tries to process certs
@@ -150,7 +160,7 @@ where
                 error!(error=%e, "failed to parse certificate");
 
                 self.protocol_error(
-                    <Self as ServerMessageDelegate<IO, V>>::IS_HANDSHAKE_COMPLETE,
+                    <Self as ServerMessageDelegate<IO, V, C>>::IS_HANDSHAKE_COMPLETE,
                     reply,
                     ProtocolError::CertPush(crate::codec::CertPushViolation::InvalidDer(
                         e.to_string(),

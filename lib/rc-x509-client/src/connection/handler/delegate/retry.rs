@@ -14,6 +14,7 @@
 
 use std::time::Duration;
 
+use libdd_capabilities::SleepCapability;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -25,12 +26,14 @@ use crate::{
 ///
 /// This function does not return an indication of success, as it should only be
 /// cancelled if the connection is closing.
-pub(in crate::connection::handler) async fn retry_send<IO>(
+pub(in crate::connection::handler) async fn retry_send<IO, C>(
+    sleep: &C,
     io: &mut IO,
     value: ClientToServer,
     stop: &CancellationToken,
 ) where
     IO: SendToServer,
+    C: SleepCapability,
 {
     loop {
         match io.send(value.clone()).await {
@@ -55,7 +58,7 @@ pub(in crate::connection::handler) async fn retry_send<IO>(
                 return;
             }
 
-            _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+            _ = sleep.sleep(Duration::from_secs(1)) => {}
         }
     }
 }
@@ -67,6 +70,7 @@ mod tests {
     use crate::mocks::io::new_io_pair;
 
     use super::*;
+    use crate::test_support::TestCapabilities;
 
     /// A successful send does not retry.
     #[tokio::test]
@@ -74,7 +78,13 @@ mod tests {
         let (mut client, mut server) = new_io_pair();
         let stop = CancellationToken::default();
 
-        retry_send(&mut client, ClientToServer::Pong, &stop).await;
+        retry_send(
+            &TestCapabilities::default(),
+            &mut client,
+            ClientToServer::Pong,
+            &stop,
+        )
+        .await;
 
         assert_matches!(server.recv().await, Some(ClientToServer::Pong));
     }
@@ -93,7 +103,12 @@ mod tests {
         // closed connection is terminal.
         tokio::time::timeout(
             Duration::from_secs(5),
-            retry_send(&mut client, ClientToServer::Pong, &stop),
+            retry_send(
+                &TestCapabilities::default(),
+                &mut client,
+                ClientToServer::Pong,
+                &stop,
+            ),
         )
         .await
         .expect("timeout");
@@ -115,7 +130,13 @@ mod tests {
 
         let task_stop = stop.clone();
         let task = tokio::spawn(async move {
-            retry_send(&mut client, ClientToServer::Pong, &task_stop).await;
+            retry_send(
+                &TestCapabilities::default(),
+                &mut client,
+                ClientToServer::Pong,
+                &task_stop,
+            )
+            .await;
         });
 
         // Allow a handful of retry attempts to elapse - the queue remains

@@ -20,6 +20,8 @@ use rc_x509_trust::cert::UntrustedCertBytes;
 use tokio_util::bytes::Bytes;
 use tracing::{debug, error, trace, warn};
 
+use libdd_capabilities::SleepCapability;
+
 use crate::{
     Payload,
     codec::{
@@ -60,21 +62,22 @@ impl Active {
     pub(crate) const IS_HANDSHAKE_COMPLETE: bool = true;
 }
 
-impl<IO, V> ServerMessageDelegate<IO, V> for Fsm<Active, V>
+impl<IO, V, C> ServerMessageDelegate<IO, V, C> for Fsm<Active, V, C>
 where
     IO: SendToServer,
     V: AttestationVerifier,
+    C: SleepCapability,
 {
     const IS_HANDSHAKE_COMPLETE: bool = Active::IS_HANDSHAKE_COMPLETE;
 
-    async fn send_hello(self, _reply: &mut IO) -> State<V> {
+    async fn send_hello(self, _reply: &mut IO) -> State<V, C> {
         unreachable!("send_hello called outside the pre-handshake phase")
     }
 
-    async fn process(self, msg: ServerToClient, reply: &mut IO) -> State<V> {
+    async fn process(self, msg: ServerToClient, reply: &mut IO) -> State<V, C> {
         match msg {
             ServerToClient::Ping => {
-                retry_send(reply, ClientToServer::Pong, &self.stop).await;
+                retry_send(&self.sleep, reply, ClientToServer::Pong, &self.stop).await;
                 State::Active(self)
             }
 
@@ -115,9 +118,10 @@ where
     }
 }
 
-impl<V> Fsm<Active, V>
+impl<V, C> Fsm<Active, V, C>
 where
     V: AttestationVerifier,
+    C: SleepCapability,
 {
     /// Process a [`ServerToClient::Dispatch`] request, verifying the attached
     /// [`DetachedSignature`] before forwarding `payload` to the host
@@ -139,7 +143,7 @@ where
         correlation_id: CorrelationId,
         payload: Payload,
         detached_signature: Option<DetachedSignature>,
-    ) -> State<V>
+    ) -> State<V, C>
     where
         IO: SendToServer,
     {
@@ -277,6 +281,7 @@ where
                         "fetching missing certificate"
                     );
                     retry_send(
+                        &self.sleep,
                         reply,
                         ClientToServer::ChainFetch {
                             cert_id: missing_cert_id,
@@ -346,7 +351,7 @@ where
         mut self,
         reply: &mut IO,
         certs: Vec<UntrustedCertBytes>,
-    ) -> State<V>
+    ) -> State<V, C>
     where
         IO: SendToServer,
         V: AttestationVerifier,
