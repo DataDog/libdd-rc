@@ -103,6 +103,28 @@ expect(
   "open: unexpected connected event before a handshake",
 );
 
+// 4b. garbage frames while connected are forwarded in-band: the decoding
+// error goes to the client library, the session survives.
+client.frame(handle, new Uint8Array([0xff, 0xff, 0xff]));
+const afterGarbage = client.events(handle);
+expect(Array.isArray(afterGarbage), "garbage frame: events still drain");
+
+// 4c. an unknown completion id is ignored (not a protocol error)
+client.complete(handle, 999, { tag: "timer" });
+
+// 4d. reconnect cycle: open -> closed -> open emits a fresh ClientHello
+expect(client.closed(handle) === undefined, "closed (before reconnect): unexpected error");
+client.open(handle, "config.example.com");
+const reconnectEvents = client.events(handle);
+expect(
+  reconnectEvents.filter((e) => e.tag === "send").length === 1,
+  "reconnect: expected a fresh ClientHello send event",
+);
+expect(
+  !reconnectEvents.some((e) => e.tag === "connected"),
+  "reconnect: no connected event without a server ack",
+);
+
 // 5. session teardown + shutdown
 expect(client.closed(handle) === undefined, "closed: unexpected error");
 expect(client.shutdown(handle) === undefined, "shutdown: unexpected error");
