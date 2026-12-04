@@ -14,7 +14,8 @@ sample host does not need.
 |---|---|
 | `src/main/java/…/Bindings.java` | `@Bindgen(world = "rc-x509")` — the Typewire annotation processor generates the typed `Guest` API (in `…exports.datadog.x509.client`) from `lib/rc-x509-wasm/wit` |
 | `…/X509ComponentHost.java` | Loads the component: `ComponentParser` + `WasiPreview2` (the wasip2 target embeds the full WASI 0.2 import set) + `ComponentInstance`, validation off |
-| `…/E2E.java` | The driver: websocket + the inverted loop; `send` → `ws.send`, `sleep` → `ScheduledExecutorService` → `complete(timer)`, `dispatch` → protobuf-decoded Ping answered via `complete(dispatch-response)`, `connected` → prints the connection ID |
+| `…/E2E.java` | The driver: websocket + the inverted loop; `send` → `ws.send`, `sleep` → `ScheduledExecutorService` → `complete(timer)`, `dispatch` → protobuf-decoded Ping answered via `complete(dispatch-response)`, `connected` → prints the connection ID. AOT by default; `RC_X509_INTERPRETER=1` selects the engine default path |
+| `extract-component-core.mjs` | Extracts the guest reactor's core module from the component binary (id-1 section) — the Endive AOT compiler parses core modules only |
 | `src/test/java/…/GoldenTest.java` | The Java port of the `scripts/wit` golden test (no staging): create → protocol error before open → ClientHello wire format asserted → unknown completions ignored → reconnect cycle → invalid-handle after shutdown |
 
 Dependencies are all Maven Central: `io.roastedroot:typewire-{runtime,parser,wasi-p2}:0.0.1`,
@@ -22,6 +23,33 @@ Dependencies are all Maven Central: `io.roastedroot:typewire-{runtime,parser,was
 `org.java-websocket:Java-WebSocket:1.6.0` for the transport (see the note
 below). Protobuf classes are generated from the repo's protos — no checked-in
 generated code.
+
+## The AOT pipeline
+
+Mirroring the libdatadog remote-config component POC's AOT chain (no Endive
+publishing — this is the build-side only):
+
+1. `extractCoreModule` runs `extract-component-core.mjs` on the component
+   from `scripts/wit/build.sh`, extracting the reactor core module.
+2. `componentAotCompile` runs the Endive build-time compiler CLI
+   (`run.endive:build-time-compiler-cli-experimental:1.3.0`) over it with
+   `--method-splitting` (keeps oversized wasm functions AOT-compiled rather
+   than demoted) and `--interpreter-fallback FAIL` (a silent demotion cannot
+   ship). Output: the generated `RcX509Component` wrapper (a
+   `run.endive.runtime.CompiledModule`), the machine classes, and the
+   stripped `.meta` wasm — all wired into the main source set and resources.
+3. `X509ComponentHost.load(path, new RcX509Component())` pairs the machine
+   classes with the reactor by function count; the small wasip2 adapter
+   modules stay on the interpreter.
+
+Measured on a 10-dispatch staging loop (one connection, host-side dispatch
+frame-in to response frame-out): warm dispatch handling is 1 ms p50 under
+AOT vs 2 ms interpreted — the earlier one-shot samples of 35-62 ms were
+cold-JIT artifacts of the first dispatch, and the one-shot golden test is
+dominated by component parse + class loading, where AOT adds no win. A
+~35 ms tail on the last dispatch appears in both engine modes (GC), so the
+one-shot numbers say nothing about steady state. See WIT_MIGRATION_PLAN.md
+"Dispatch latency loop" for the full four-host comparison.
 
 ## Running
 

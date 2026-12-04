@@ -36,7 +36,12 @@ final class GoldenTest {
 
     @Test
     void clientHelloRoundTrip() throws Exception {
-        try (X509ComponentHost host = X509ComponentHost.load(component())) {
+        // AOT: the same load the e2e uses (the reactor runs as JVM machine
+        // classes; RC_X509_INTERPRETER=1 selects the engine default path).
+        try (X509ComponentHost host =
+                "1".equals(System.getenv("RC_X509_INTERPRETER"))
+                        ? X509ComponentHost.load(component())
+                        : X509ComponentHost.load(component(), new RcX509Component())) {
             var client = host.client();
 
             // create
