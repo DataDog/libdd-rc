@@ -64,7 +64,8 @@ pub enum InvalidDer {
     #[error("excess der bytes")]
     ExcessDER,
 
-    /// The [`SerialNumber`] in a [`Certificate`] is an invalid length.
+    /// The [`SerialNumber`] in a [`Certificate`] is an invalid length, zero, or
+    /// negative.
     #[error("invalid serial number in certificate: {0}")]
     SerialNumber(#[from] InvalidSerialNumber),
 
@@ -262,7 +263,7 @@ pub(super) mod tests {
 
     use rc_x509_test_helpers::assert_valuable_repr;
 
-    use crate::certificate::VALID_SERIAL_LENGTHS;
+    use crate::certificate::{InvalidSerialReason, VALID_SERIAL_LENGTHS};
 
     use super::*;
 
@@ -388,6 +389,76 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
 
         let err = Certificate::from_der(cert.der().to_vec()).expect_err("must reject serial");
         assert_matches::assert_matches!(err, InvalidDer::SerialNumber(e) if e.got_len() == VALID_SERIAL_LENGTHS.end() + 1);
+    }
+
+    /// Return the DER of a certificate with the serial number content octets
+    /// `serial` (1 to 127 bytes).
+    ///
+    /// rcgen encodes a serial number as a positive integer, so it cannot make a
+    /// zero or negative serial. This function makes a certificate with a
+    /// placeholder serial of the same length, then replaces the content octets.
+    /// The signature is then invalid, but parsing does not check it.
+    fn cert_der_with_serial(serial: &[u8]) -> Vec<u8> {
+        let placeholder = vec![0x42; serial.len()];
+        let key = rcgen::KeyPair::generate().expect("generate key");
+        let mut params = rcgen::CertificateParams::default();
+        params.serial_number = Some(rcgen::SerialNumber::from_slice(&placeholder));
+        // A Certificate needs an SKI and an AKI. rcgen writes the SKI for a
+        // certificate with a basicConstraints extension.
+        params.is_ca = rcgen::IsCa::ExplicitNoCa;
+        params.use_authority_key_identifier_extension = true;
+        let mut der = params
+            .self_signed(&key)
+            .expect("generate cert")
+            .der()
+            .to_vec();
+
+        let mut tlv = vec![0x02, serial.len() as u8];
+        tlv.extend(&placeholder);
+        let at = der
+            .windows(tlv.len())
+            .position(|w| w == tlv)
+            .expect("placeholder serial in DER");
+        der[at + 2..at + tlv.len()].copy_from_slice(serial);
+        der
+    }
+
+    /// RFC 5280 section 4.1.2.2: an untrusted certificate with a zero or
+    /// negative serial number, or a positive 20-byte value whose DER has 21
+    /// octets, must be rejected as invalid.
+    #[test]
+    fn test_invalid_serial_number_value() {
+        let mut leading_zero = vec![0x00, 0x80];
+        leading_zero.extend([0x11; 19]);
+
+        for (serial, reason) in [
+            (vec![0x00], InvalidSerialReason::Zero),
+            (vec![0x00, 0x00], InvalidSerialReason::Zero),
+            (vec![0x80], InvalidSerialReason::Negative),
+            (vec![0xff], InvalidSerialReason::Negative),
+            (vec![0x80; 20], InvalidSerialReason::Negative),
+            (leading_zero, InvalidSerialReason::Length),
+        ] {
+            let err = Certificate::from_der(cert_der_with_serial(&serial))
+                .expect_err("must reject serial");
+            assert_matches::assert_matches!(
+                err,
+                InvalidDer::SerialNumber(e) if e.reason() == reason && e.got_len() == serial.len()
+            );
+        }
+    }
+
+    /// The smallest positive serial number and the largest 20-byte one are
+    /// accepted.
+    #[test]
+    fn test_valid_serial_number_value() {
+        let mut max = vec![0x7f];
+        max.extend([0x11; 19]);
+
+        for serial in [vec![0x01], vec![0x00, 0x80], max] {
+            let cert = Certificate::from_der(cert_der_with_serial(&serial)).expect("valid serial");
+            assert_eq!(cert.serial_number().as_bytes(), serial);
+        }
     }
 
     #[test]
