@@ -209,4 +209,9 @@ impl AttestationVerifier for AlwaysYesVerifier {
     {
         // It does nothing!
     }
+
+    fn cert_cache_filter(&self) -> Option<rc_x509_proto_helpers::CertFuseFilter> {
+        // There is no certificate cache.
+        None
+    }
 }

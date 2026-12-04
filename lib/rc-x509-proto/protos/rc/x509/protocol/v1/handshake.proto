@@ -3,6 +3,7 @@
 syntax = "proto3";
 package rc.x509.protocol.v1;
 
+import "rc/x509/protocol/v1/cert_fuse_filter.proto";
 import "rc/x509/protocol/v1/connection_id.proto";
 import "rc/x509/protocol/v1/metadata.proto";
 
@@ -66,6 +67,22 @@ message ClientHello {
 
   // The complete set of client metadata currently known to the client.
   MetadataSnapshot metadata_snapshot = 13;
+
+  // A probabilistic summary of the certificates held in the local certificate
+  // cache of the client at the time this `ClientHello` was sent.
+  //
+  // This field is absent if the client was unable to construct the filter.
+  //
+  // The server MAY use this filter to avoid pushing certificates the client
+  // already holds. As the filter has a false positive rate, the server may
+  // incorrectly omit a certificate the client requires, in which case the
+  // client sends a `ChainFetch` to obtain it.
+  //
+  // This value is an optimisation hint only, and MUST NOT be used for any
+  // security decision. Additionally the underlying cache is shared across
+  // connections and MAY be mutated concurrently, or evict entries held in the
+  // cache after this snapshot was generated.
+  optional CertFuseFilter cert_cache_filter = 14;
 }
 
 // A `ClientHelloAck` is the response to a `ClientHello` to complete the

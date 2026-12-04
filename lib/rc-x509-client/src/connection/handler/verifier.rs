@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 use rc_crypto::{Signature, certificate::id::CertId};
+use rc_x509_proto_helpers::CertFuseFilter;
 use rc_x509_trust::{
     EndpointHostname,
     cert::UntrustedCert,
@@ -53,6 +54,13 @@ pub trait AttestationVerifier: std::fmt::Debug + Send + Sync + ProdSealed {
     fn add<U>(&self, certs: U)
     where
         U: Iterator<Item = UntrustedCert>;
+
+    /// Return a [`CertFuseFilter`] summarising the certificates currently known
+    /// to this verifier.
+    ///
+    /// Returns [`None`] if the filter cannot be constructed, or if this
+    /// verifier holds no certificate cache.
+    fn cert_cache_filter(&self) -> Option<CertFuseFilter>;
 }
 
 impl<T> AttestationVerifier for Arc<T>
@@ -74,6 +82,10 @@ where
         U: Iterator<Item = UntrustedCert>,
     {
         T::add(self, certs)
+    }
+
+    fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+        T::cert_cache_filter(self)
     }
 }
 
@@ -105,6 +117,10 @@ where
         U: Iterator<Item = UntrustedCert>,
     {
         TrustStore::add(self, certs);
+    }
+
+    fn cert_cache_filter(&self) -> Option<CertFuseFilter> {
+        TrustStore::cert_cache_filter(self)
     }
 }
 
