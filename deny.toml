@@ -25,6 +25,10 @@ multiple-versions = "allow"
 # Warn about wildcard dependencies
 wildcards = "deny"
 
+# Allow versionless path dev-deps, which cargo strips on publish. rc-crypto
+# relies on this to dev-depend on rc-x509-test-helpers without a publish cycle.
+allow-wildcard-paths = true
+
 # Deny specific crates
 deny = [
     # Non-FIPS crypto modules.
