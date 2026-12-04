@@ -30,6 +30,7 @@ rc-crypto = { version = "0.1.8", path = "../rc-crypto", default-features = false
 default = ["fips"]
 fips = ["rc-crypto/fips"]
 non-fips = ["rc-crypto/non-fips"]
+web = ["rc-crypto/web"]
 dd-source = ["rc-crypto/dd-source"]
 
 [lints]

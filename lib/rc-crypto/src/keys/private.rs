@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use aws_lc_rs::{
-    rand,
+use crate::crypto_backend::{
+    rand::SystemRandom,
     signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, EcdsaSigningAlgorithm, KeyPair},
 };
 
@@ -44,16 +44,22 @@ impl Default for PrivateKey {
 impl PrivateKey {
     /// Generate a new, ephemeral key.
     pub fn new() -> Self {
-        #[cfg(not(any(feature = "dd-source", feature = "non-fips")))]
+        #[cfg(not(any(feature = "dd-source", feature = "non-fips", feature = "web")))]
         assert!(
             aws_lc_rs::try_fips_mode().is_ok(),
             "crypto module must be in FIPS mode"
         );
 
-        let rand = rand::SystemRandom::new();
+        let rand = SystemRandom::new();
         let raw =
             EcdsaKeyPair::generate_pkcs8(KEY_TYPE, &rand).expect("ecdsa key generation failed");
 
+        // The backends diverge here: ring's `from_pkcs8` additionally takes
+        // the randomness source (used for signing-key blinding), aws-lc's
+        // does not.
+        #[cfg(feature = "web")]
+        let key = EcdsaKeyPair::from_pkcs8(KEY_TYPE, raw.as_ref(), &rand).expect("invalid pkcs8");
+        #[cfg(not(feature = "web"))]
         let key = EcdsaKeyPair::from_pkcs8(KEY_TYPE, raw.as_ref()).expect("invalid pkcs8");
 
         Self { key }
@@ -67,7 +73,7 @@ impl PrivateKey {
 
 impl Signer for PrivateKey {
     fn sign(&self, data: &[u8]) -> Signature {
-        let rand = rand::SystemRandom::new();
+        let rand = SystemRandom::new();
 
         Signature::from(
             self.key
@@ -114,6 +120,12 @@ pub(crate) mod tests {
             183, 132,
         ];
 
+        #[cfg(feature = "web")]
+        let key = {
+            let rng = SystemRandom::new();
+            EcdsaKeyPair::from_pkcs8(KEY_TYPE, PKCS8_KEY, &rng).expect("ecdsa key load failed")
+        };
+        #[cfg(not(feature = "web"))]
         let key = EcdsaKeyPair::from_pkcs8(KEY_TYPE, PKCS8_KEY).expect("ecdsa key load failed");
 
         PrivateKey { key }

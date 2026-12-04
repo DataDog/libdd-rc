@@ -44,6 +44,10 @@ rcgen = { version = "0.14", default-features = false }
 [lints]
 workspace = true
 
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+# Host wall clock for wasm32-unknown-unknown (see chain::verify_chain::now).
+js-sys = "0.3"
+
 [features]
 default = ["fips"]
 arbitrary = ["dep:proptest", "dep:proptest-derive"]
@@ -61,4 +65,9 @@ non-fips = [
 	"rc-x509-proto-helpers/non-fips",
 	"rc-x509-roots/non-fips",
 	"rc-x509-test-helpers/non-fips",
+]
+web = [
+	"rustls-webpki/ring",
+	"rc-crypto/web",
+	"rc-x509-roots/web",
 ]

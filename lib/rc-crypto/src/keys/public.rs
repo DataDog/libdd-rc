@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use aws_lc_rs::signature::ECDSA_P256_SHA256_ASN1;
+use crate::crypto_backend::signature::ECDSA_P256_SHA256_ASN1;
 
 use crate::{Signature, keys::KeyId};
 
@@ -49,7 +49,7 @@ impl<'a> PublicKey<'a> {
 
     /// Verify that this key pair generated `sig` over `data`.
     pub fn verify(&self, data: &[u8], sig: &Signature) -> Result<(), SignatureVerifyErr> {
-        aws_lc_rs::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, self.0)
+        crate::crypto_backend::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1, self.0)
             .verify(data, sig.as_ref())
             .map_err(|_| SignatureVerifyErr)
     }

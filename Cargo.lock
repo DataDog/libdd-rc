@@ -813,8 +813,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1587,6 +1589,7 @@ dependencies = [
  "proptest",
  "rc-x509-test-helpers",
  "rcgen",
+ "ring",
  "smallvec",
  "static_assertions",
  "thiserror",
@@ -1755,6 +1758,7 @@ dependencies = [
  "arbitrary",
  "assert_matches",
  "bytes",
+ "js-sys",
  "mini-moka",
  "proptest",
  "proptest-derive",
@@ -1778,6 +1782,7 @@ checksum = "8774e05a7d0de114588e6a28fe7e71694b82614ed569d86d8b389dfbc98b8ad8"
 dependencies = [
  "aws-lc-rs",
  "pem",
+ "ring",
  "rustls-pki-types",
  "time",
  "x509-parser",

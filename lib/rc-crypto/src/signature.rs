@@ -62,12 +62,12 @@ impl Signature {
     }
 }
 
-impl From<aws_lc_rs::signature::Signature> for Signature {
-    fn from(value: aws_lc_rs::signature::Signature) -> Self {
+impl From<crate::crypto_backend::signature::Signature> for Signature {
+    fn from(value: crate::crypto_backend::signature::Signature) -> Self {
         let sig = value.as_ref();
 
         // Correctness: this is an infallible conversion because MAX_LEN is
-        // always >= the size of a aws_lc_rs signature.
+        // always >= the size of a backend signature.
         //
         // This is asserted (and fuzzed) below.
         Self::try_from(sig).unwrap()
