@@ -18,13 +18,14 @@ use core::slice;
 use std::ffi::c_void;
 
 use futures::{StreamExt, executor::block_on};
+use libdd_capabilities::{BlockingTaskHandle, ExecutorCapability};
 use rc_x509_proto::decode;
 use tokio::{select, sync::mpsc};
 use tokio_util::{bytes::Bytes, sync::CancellationToken};
 use tracing::{debug, error, warn};
 
+use rc_x509_client::EndpointHostname;
 use rc_x509_client::{
-    AbortOnDrop, EndpointHostname,
     codec::{ClientToServer, DecodingError, ServerToClient},
     connection::{ConnectionEvent, ConnectionUpdate},
     dispatch::{
@@ -34,6 +35,7 @@ use rc_x509_client::{
     host_runtime::CorrelationId,
 };
 
+use crate::capabilities::{HostBlockingTask, HostCapabilities};
 use crate::io_handle::IOHandle;
 
 use super::Ctx;
@@ -623,14 +625,14 @@ enum State {
 
         /// A task running in a dedicated OS thread, passing outgoing payloads
         /// through the FFI boundary to the FFI host to send to the RC backend.
-        io_task: AbortOnDrop<()>,
+        io_task: HostBlockingTask<()>,
 
         /// A signal to stop the io_task.
         io_task_stop: CancellationToken,
 
         /// A task running in a dedicated OS thread, passing dispatch payloads
         /// from the client library through the FFI boundary to the FFI host.
-        dispatch_task: AbortOnDrop<()>,
+        dispatch_task: HostBlockingTask<()>,
 
         /// A signal to stop the dispatch_task.
         dispatch_task_stop: CancellationToken,
@@ -739,9 +741,10 @@ enum State {
 #[derive(Debug)]
 #[repr(Rust)] // Explicitly not exposing internals across FFI boundary.
 pub struct FFIConnection {
-    /// A handle to the tokio runtime running in the [`Ctx`] this connection is
-    /// registered to.
-    runtime: tokio::runtime::Handle,
+    /// The capabilities of the [`Ctx`] this connection is registered to,
+    /// through which the connection's blocking delivery tasks (I/O and
+    /// dispatch) are spawned onto that Ctx's runtime.
+    capabilities: HostCapabilities,
 
     /// An event sink through which updates for this connection are published.
     events: mpsc::UnboundedSender<ConnectionUpdate<IOHandle>>,
@@ -760,7 +763,7 @@ pub struct FFIConnection {
 #[allow(clippy::boxed_local)] // FFI init/free calls made through box only.
 impl FFIConnection {
     pub(super) fn new(
-        runtime: tokio::runtime::Handle,
+        capabilities: HostCapabilities,
         events: mpsc::UnboundedSender<ConnectionUpdate<IOHandle>>,
         dispatch: DispatchCb,
         dispatch_user_data: DispatchCbUserData,
@@ -768,7 +771,7 @@ impl FFIConnection {
         assert_ne!(dispatch as usize, 0, "dispatch callback must not be null");
 
         let s = Self {
-            runtime,
+            capabilities,
             events,
             dispatch,
             dispatch_user_data,
@@ -871,10 +874,12 @@ impl FFIConnection {
         // The OS thread executing this I/O task will be reused if another
         // blocking (I/O) task is spawned onto it in the future, else it will
         // eventually be exited by the runtime if unused.
-        let io_task = AbortOnDrop::from(self.runtime.spawn_blocking({
+        // The capability handle aborts the task when dropped (i.e. if this
+        // connection is released without disconnecting).
+        let io_task = self.capabilities.spawn_blocking({
             let io_task_stop = io_task_stop.clone();
             move || io_task(lib2ffi, io_task_stop, send, user_data)
-        }));
+        });
 
         // Initialise per-connection dispatch communication, used to dispatch
         // messages from the client library, through a dedicated dispatch
@@ -882,7 +887,7 @@ impl FFIConnection {
         let (publisher, stream, dispatch_responder) = new_dispatcher_interconnect();
         let dispatch_task_stop = CancellationToken::new();
 
-        let dispatch_task = AbortOnDrop::from(self.runtime.spawn_blocking({
+        let dispatch_task = self.capabilities.spawn_blocking({
             let dispatch = self.dispatch;
             let dispatch_user_data = self.dispatch_user_data;
             let dispatch_task_stop = dispatch_task_stop.clone();
@@ -896,7 +901,7 @@ impl FFIConnection {
                     dispatch_user_data,
                 )
             }
-        }));
+        });
 
         self.state = State::Connected {
             io_task,
@@ -976,9 +981,11 @@ impl FFIConnection {
 
                 // Block this call until both tasks have stopped, to prevent
                 // the race described above (the same race applies to the
-                // dispatch callback as to the send callback).
-                block_on(io_task.into_inner()).expect("i/o task shutdown");
-                block_on(dispatch_task.into_inner()).expect("dispatch task shutdown");
+                // dispatch callback as to the send callback). Joining the
+                // capability handles consumes them, defusing their
+                // abort-on-drop.
+                block_on(io_task.join()).expect("i/o task shutdown");
+                block_on(dispatch_task.join()).expect("dispatch task shutdown");
             }
             State::Init | State::Configured { .. } | State::Disconnected => {
                 // Restore the state - it was not actually connected.
