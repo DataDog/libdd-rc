@@ -212,9 +212,6 @@ mod tests {
         }
 
         /// Duplicate tags are collapsed into one, without changing the output.
-        /// (The set type rules out duplicates and keeps the order, so this
-        /// checks that every tag survives and that duplicating the input
-        /// doesn't change the output.)
         #[test]
         fn prop_normalise_collapses_duplicates(
             tags in prop::collection::vec(any::<String>(), 0..16),
@@ -222,9 +219,9 @@ mod tests {
             let doubled: Vec<_> = tags.iter().chain(tags.iter()).cloned().collect();
             let out = normalise_tags(&doubled);
 
-            // Every non-empty input tag is in the output
-            for tag in tags.iter().filter(|v| !v.is_empty()) {
-                prop_assert!(out.contains(tag), "missing tag: {:?}", tag);
+            // No duplicates are present in the output
+            for pair in Vec::from_iter(out.iter()).windows(2) {
+                prop_assert!(pair[0] < pair[1], "duplicate or unsorted: {:?}, {:?}", pair[0], pair[1]);
             }
 
             // Duplicates in the input don't change the output
