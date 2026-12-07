@@ -111,6 +111,34 @@ mod tests {
         );
     }
 
+    /// Pins normalisation to the known host tag implementation: values
+    /// are lexicographically and deduplicated.
+    #[test]
+    fn test_normalise_tags_fixtures() {
+        let cases: [(&str, &[&str], &[&str]); 3] = [
+            (
+                "sorting",
+                &["env:prod", "app:web", "region:us-east-1"],
+                &["app:web", "env:prod", "region:us-east-1"],
+            ),
+            (
+                "deduplication",
+                &["env:prod", "app:web", "env:prod", "env:staging", "app:web"],
+                &["app:web", "env:prod", "env:staging"],
+            ),
+            (
+                "invalid tags",
+                &["no-colon", "x::::", ":value", "key:", "env:prod", ""],
+                &[":value", "env:prod", "key:", "no-colon", "x::::"],
+            ),
+        ];
+
+        for (name, input, want) in cases {
+            let got = normalise_tags(input);
+            assert_eq!(Vec::from_iter(got.iter()), want, "{name}");
+        }
+    }
+
     #[test]
     fn test_normalise_tags_ignores_order_and_duplicates() {
         let a = normalise_tags(["env:prod", "host:a"]);
