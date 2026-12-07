@@ -1,0 +1,142 @@
+// Copyright 2026-Present Datadog, Inc. https://www.datadoghq.com/
+// SPDX-License-Identifier: Apache-2.0
+
+// WIT definitions for the libdd-rc x509 WASM guest (Component-Model build,
+// wasm32-wasip2, behind the `component` cargo feature).
+//
+// Scope decisions follow the libdatadog remote-config component POC
+// (bindings/wasm/remote-config-poc in libdatadog, worktree ban-wit), whose
+// phase-0 spike established the host-matrix constraints:
+//   - No async functions: wasmtime-dotnet has no component API yet and
+//     endive-cm excludes async from its conformance corpus.
+//   - No WIT resources: incomplete in wasmtime-dotnet. Integer handles.
+//   - Inverted event protocol: the host drives every call; the guest asks
+//     for host work (websocket sends, timers, dispatch handling) through
+//     the events()/complete() pair, and never re-enters.
+//   - Frames are list<u8> in both directions — protobuf stays opaque to
+//     the host, exactly as with the wasm-bindgen adapter and the C ABI.
+//
+// Differences from the remote-config interface, reflecting the x509
+// client's push transport (the host owns the websocket):
+//   - `send` events are fire-and-forget: socket errors surface as
+//     `closed`, matching how websocket send failures actually appear, so
+//     there is no send-ok/send-closed completion pair.
+//   - `dispatch` events carry the raw signature-verified
+//     DispatchRequestPayload bytes; the host answers by completing the
+//     operation with the encoded DispatchResponsePayload (or an error).
+//     The 30s handler budget is host-enforced, as on the C ABI.
+//   - `connected` delivers the connection ID once the handshake
+//     completes — the clean replacement for the debug-log scraping the
+//     wasm-bindgen e2e uses (mirrors upstream PR #401's watcher).
+//   - Sleeps are host-armed timers (retry backoff, graceful-shutdown
+//     deadline), replacing the wasm-bindgen host's setTimeout.
+
+package datadog:x509@0.1.0;
+
+interface client {
+
+    /// Client creation options. Parity with the wasm-bindgen adapter's
+    /// constructor: app name and version are reported to the backend in the
+    /// ClientHello.
+    record options {
+        app-name: string,
+        app-version: string,
+    }
+
+    /// Typed failure surface for every call.
+    variant x509-error {
+        /// The handle does not name a live client instance.
+        invalid-handle,
+        /// Lifecycle violations (open while a session is active, frame
+        /// without a session, unknown operation ids) with a detail string.
+        protocol(string),
+    }
+
+    /// A timer the guest wants armed, in milliseconds.
+    record sleep-event {
+        id: u32,
+        milliseconds: u64,
+    }
+
+    /// A dispatch request the guest wants handled. The payload is the
+    /// signature-verified, protobuf-encoded DispatchRequestPayload.
+    record dispatch-event {
+        id: u32,
+        correlation-id: u64,
+        payload: list<u8>,
+    }
+
+    /// Work the guest wants performed between calls. Ids are allocated by
+    /// the guest, unique per client lifetime.
+    variant host-event {
+        /// Fire a protobuf ClientToServer frame over the websocket.
+        send(list<u8>),
+        /// Arm a timer; complete it with `timer`.
+        sleep(sleep-event),
+        /// Abort a previously emitted operation (the guest side dropped
+        /// its interest — e.g. a connection teardown cancelled a pending
+        /// dispatch).
+        cancel(u32),
+        /// Handle a dispatch request; complete it with
+        /// `dispatch-response` or `dispatch-error`.
+        dispatch(dispatch-event),
+        /// A session's handshake completed; carries its connection ID.
+        connected(string),
+    }
+
+    /// The host's answer to a guest operation.
+    variant completion {
+        /// The armed timer elapsed. Late or duplicate completions for
+        /// cancelled operations are ignored.
+        timer,
+        /// The encoded DispatchResponsePayload.
+        dispatch-response(list<u8>),
+        /// The handler failed; the detail string is reported to the
+        /// backend as a host dispatch error.
+        dispatch-error(string),
+    }
+
+    /// Creates a client instance. Returns its handle, allocated from 1.
+    create: func(options: options) -> result<u32, x509-error>;
+
+    /// The host websocket is open. Starts one session (handshake); the
+    /// guest emits the ClientHello as a `send` event on the next events()
+    /// drain. Opening while a session is active is a protocol error; call
+    /// closed first.
+    open: func(handle: u32, endpoint-hostname: string) -> result<_, x509-error>;
+
+    /// One inbound binary websocket frame (an encoded ServerToClient).
+    /// Frames without a session are a protocol error.
+    frame: func(handle: u32, bytes: list<u8>) -> result<_, x509-error>;
+
+    /// The host websocket closed. Tears the session down; a new one may
+    /// be started with open.
+    closed: func(handle: u32) -> result<_, x509-error>;
+
+    /// Takes the guest work emitted since the last call. Every emitted
+    /// operation id is completed exactly once through complete.
+    events: func(handle: u32) -> result<list<host-event>, x509-error>;
+
+    /// Completes one guest operation (see `completion`). Completions for
+    /// unknown ids are ignored rather than errors, because the guest may
+    /// have cancelled the operation (or dropped the whole task) between
+    /// emitting the event and the host's reply.
+    complete: func(handle: u32, operation: u32, completion: completion) -> result<_, x509-error>;
+
+    /// The connection ID of the current session once the handshake
+    /// completed, none otherwise. The same value arrives as a `connected`
+    /// event.
+    connection-id: func(handle: u32) -> result<option<string>, x509-error>;
+
+    /// Signals shutdown and drops the instance. Pending events are
+    /// abandoned; the host should not call the handle again.
+    shutdown: func(handle: u32) -> result<_, x509-error>;
+}
+
+world rc-x509 {
+    // ring (the web crypto backend) sources entropy through wasi:random.
+    // The clock capability uses the standard-library monotonic clock, which
+    // is WASI-backed on wasm32-wasip2, so no clocks import is needed.
+    import wasi:random/random@0.2.0;
+    export client;
+}

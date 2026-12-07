@@ -14,7 +14,9 @@
 
 use std::sync::Arc;
 
+use rc_crypto::connection_id::ConnectionId;
 use rc_x509_trust::EndpointHostname;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
@@ -52,6 +54,32 @@ where
         max_deferred_payload_bytes: usize,
         sleep: C,
     ) -> Self {
+        Self::new_with_connection_id_tx(
+            stop,
+            instance_state,
+            dispatch,
+            app_info,
+            endpoint_hostname,
+            verifier,
+            max_deferred_payload_bytes,
+            sleep,
+            None,
+        )
+    }
+
+    /// Like [`Self::new`], but notified of the connection ID when a
+    /// connection completes its handshake (mirrors upstream PR #401).
+    pub(crate) fn new_with_connection_id_tx(
+        stop: CancellationToken,
+        instance_state: Arc<InstanceState>,
+        dispatch: DispatchPublisher,
+        app_info: AppInfo,
+        endpoint_hostname: EndpointHostname,
+        verifier: V,
+        max_deferred_payload_bytes: usize,
+        sleep: C,
+        connection_id_tx: Option<watch::Sender<Option<ConnectionId>>>,
+    ) -> Self {
         Self(State::PreHandshake(fsm::Fsm::new(
             instance_state,
             stop,
@@ -61,6 +89,7 @@ where
             verifier,
             endpoint_hostname,
             max_deferred_payload_bytes,
+            connection_id_tx,
         )))
     }
 

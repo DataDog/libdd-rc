@@ -101,6 +101,12 @@ where
 
                 debug!(%connection_id, "connection handshake complete");
 
+                // Notify the host-facing watcher (mirrors upstream PR #401):
+                // the connection ID is otherwise only visible in debug logs.
+                if let Some(tx) = &self.connection_id_tx {
+                    let _ = tx.send(Some(connection_id.clone()));
+                }
+
                 let state = Active::new(connection_id, self.max_deferred_payload_bytes);
                 State::Active(self.into_state(state))
             }

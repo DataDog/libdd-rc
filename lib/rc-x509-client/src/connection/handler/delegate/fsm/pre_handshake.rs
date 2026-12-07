@@ -17,7 +17,9 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 
+use rc_crypto::connection_id::ConnectionId;
 use rc_x509_trust::EndpointHostname;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use libdd_capabilities::SleepCapability;
@@ -58,6 +60,7 @@ impl<V, C> Fsm<PreHandshake, V, C> {
         verifier: V,
         endpoint_hostname: EndpointHostname,
         max_deferred_payload_bytes: usize,
+        connection_id_tx: Option<watch::Sender<Option<ConnectionId>>>,
     ) -> Self {
         Self {
             instance_state,
@@ -66,6 +69,7 @@ impl<V, C> Fsm<PreHandshake, V, C> {
             sleep,
             verifier,
             endpoint_hostname,
+            connection_id_tx,
             max_deferred_payload_bytes,
             state: PreHandshake { app_info },
         }
