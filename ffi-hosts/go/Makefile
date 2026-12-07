@@ -1,13 +1,14 @@
 # FFI library output (compiled library):
 FFI_LIB := ../../target/release/librc_x509_ffi.a
 
-# Build against libdd-rc's default FIPS crypto. Set FIPS=0 to build the FFI
-# library with the "non-fips" feature and the Go host with the rcx509_nonfips
-# tag, which drops the AWS-LC FIPS crypto library from the link.
+# Build against libdd-rc's default FIPS crypto, with the Go host's rcx509_fips
+# tag linking the AWS-LC FIPS crypto library. Set FIPS=0 to build the FFI
+# library with the "non-fips" feature and the Go host without the tag.
 FIPS ?= 1
 ifeq ($(FIPS),0)
 FFI_CARGO_FEATURES := --no-default-features --features=non-fips
-GO_TAGS := -tags=rcx509_nonfips
+else
+GO_TAGS := -tags=rcx509_fips
 endif
 
 # Tell cgo where this checkout's FFI library and the AWS-LC FIPS library staged

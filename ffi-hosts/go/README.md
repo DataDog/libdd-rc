@@ -16,10 +16,11 @@ native artifacts built from the same libdd-rc revision as the Go module:
 
 - `libdd_rc.h` on the C compiler's include path
 - `librc_x509_ffi.a` on the native linker's library path
-- the version-agnostic AWS-LC FIPS crypto library (`libaws_lc_fips_crypto`)
-  on the linker path and, if it is a shared library, the runtime loader path.
-  If `librc_x509_ffi` was built with the `non-fips` feature there is no such
-  library; build with `-tags rcx509_nonfips` instead.
+- for FIPS builds only (`librc_x509_ffi` built with the default `fips`
+  feature), the version-agnostic AWS-LC FIPS crypto library
+  (`libaws_lc_fips_crypto`) on the linker path and, if it is a shared library,
+  the runtime loader path. Build the Go host with `-tags rcx509_fips` to link
+  it; without the tag it expects a `non-fips` build of `librc_x509_ffi`.
 
 These native artifacts are not included in the Go module. 
 
