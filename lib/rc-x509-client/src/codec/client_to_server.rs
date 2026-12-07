@@ -19,6 +19,7 @@ use rc_x509_proto::{
     encode,
     protocol::v1::{self, DispatchResponse, client_to_server::Message},
 };
+use rc_x509_proto_helpers::CertFuseFilter;
 use tokio_util::bytes::Bytes;
 
 use crate::{
@@ -65,6 +66,13 @@ pub enum ClientToServer {
         /// The latest metadata set by the host application, sent as the
         /// initial metadata snapshot.
         metadata: HostMetadata,
+        /// A summary of the certificates in the local certificate cache, if
+        /// the filter could be constructed.
+        #[cfg_attr(
+            test,
+            proptest(strategy = "crate::tests::arbitrary_cert_fuse_filter()")
+        )]
+        cert_cache_filter: Option<CertFuseFilter>,
     },
 
     /// An async response to a [`ServerToClient::Dispatch`] request.
@@ -115,6 +123,7 @@ impl From<ClientToServer> for Bytes {
                 app_name,
                 app_version,
                 metadata,
+                cert_cache_filter,
             } => Message::ClientHello(v1::ClientHello {
                 graceful_disconnection_count: graceful.as_raw(),
                 ungraceful_disconnection_count: ungraceful.as_raw(),
@@ -135,6 +144,7 @@ impl From<ClientToServer> for Bytes {
                     // TODO: report integration metadata.
                     integration_metadata: Default::default(),
                 }),
+                cert_cache_filter: cert_cache_filter.map(v1::CertFuseFilter::from),
             }),
 
             ClientToServer::Pong => Message::Pong(v1::Pong::default()),
@@ -189,6 +199,7 @@ mod tests {
                     app_name: a_app_name,
                     app_version: a_app_version,
                     metadata: a_metadata,
+                    cert_cache_filter: a_filter,
                 },
                 ClientToServer::ClientHello {
                     client_nonce: b_nonce,
@@ -200,6 +211,7 @@ mod tests {
                     app_name: b_app_name,
                     app_version: b_app_version,
                     metadata: b_metadata,
+                    cert_cache_filter: b_filter,
                 },
             ) => {
                 a_nonce == b_nonce
@@ -211,6 +223,10 @@ mod tests {
                     && a_app_name == b_app_name
                     && a_app_version == b_app_version
                     && a_metadata == b_metadata
+                    // CertFuseFilter has no PartialEq impl, compare the wire
+                    // representations.
+                    && a_filter.clone().map(v1::CertFuseFilter::from)
+                        == b_filter.clone().map(v1::CertFuseFilter::from)
             }
             (
                 ClientToServer::DispatchResponse {

@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 use rc_crypto::certificate::id::CertId;
+use rc_x509_proto_helpers::CertFuseFilter;
 
 use crate::cert::UntrustedCert;
 
@@ -43,4 +44,12 @@ pub trait CertCache: Send + Sync + std::fmt::Debug + 'static {
     ///
     /// [`Certificate`]: rc_crypto::certificate::Certificate
     fn remove(&self, cert_id: &CertId);
+
+    /// Construct a [`CertFuseFilter`] summarising the set of
+    /// [`Certificate`] currently held in this cache.
+    ///
+    /// Returns [`None`] if the filter cannot be constructed.
+    ///
+    /// [`Certificate`]: rc_crypto::certificate::Certificate
+    fn fingerprint(&self) -> Option<CertFuseFilter>;
 }

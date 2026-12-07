@@ -23,9 +23,11 @@ use std::time::Duration;
 use assert_matches::assert_matches;
 use rc_crypto::connection_id::{ConnectionId, IdNonce, UntrustedConnectionId};
 use rc_x509_client::codec::{ClientToServer, HandshakeViolation, ProtocolError, ServerToClient};
+use rc_x509_proto::protocol::v1;
 use rc_x509_test_client_harness::logging;
 use rc_x509_test_client_harness::{TestClientBuilder, client::TestClient};
-use rc_x509_test_helpers::test_issuer::TestChain;
+use rc_x509_test_helpers::test_issuer::{TestCA, TestChain, ValidChain};
+use rc_x509_trust::chain::MAX_INTERMEDIATES;
 use tokio_util::bytes::Bytes;
 
 // TODO(dom:test): multiple connections, different endpoints serving different
@@ -86,6 +88,7 @@ async fn test_handshake() {
             app_name,
             app_version,
             metadata,
+            cert_cache_filter,
         } => {
             assert_eq!(client_nonce.len(), 16); // 128 bits of randomness
             assert_eq!(graceful.as_raw(), 0);
@@ -95,6 +98,9 @@ async fn test_handshake() {
             assert_eq!(app_name.to_string(), "test");
             assert_eq!(app_version.to_string(), "0.0.0");
             assert!(metadata.tags().is_empty());
+
+            // A filter describing the (empty) certificate cache is provided.
+            assert!(cert_cache_filter.is_some());
 
             (client_nonce, version_info)
         }
@@ -280,6 +286,80 @@ async fn test_push_certs() {
     // remain responsive.
     conn.send(Ok(ServerToClient::Ping)).await;
     assert_matches!(conn.recv().await.into_inner(), ClientToServer::Pong);
+
+    client.shutdown().await;
+}
+
+/// The [`ClientHello`] of a new connection contains a binary fuse filter
+/// describing the content of the (client-wide) certificate cache.
+#[tokio::test]
+async fn test_hello_cert_cache_filter() {
+    logging::init();
+
+    let chain = TestChain::build(
+        &TestCA::new(),
+        MAX_INTERMEDIATES as u8,
+        &ValidChain::default(),
+    );
+    let chain_certs = || {
+        chain
+            .intermediates
+            .iter()
+            .chain(std::iter::once(&chain.leaf))
+    };
+
+    let mut client = TestClientBuilder::default()
+        .with_testing_roots(chain.root())
+        .build();
+
+    // The HELLO of the first connection must report the chain certificates as
+    // missing from the cache.
+    //
+    // As the filter has a false positive rate of ~0.4%, any single certificate
+    // may be reported as present - but all of them being reported as present is
+    // a bet I'm happy to make.
+    let mut conn = client.new_connection().await;
+    let filter = assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::ClientHello {
+            cert_cache_filter: Some(v),
+            ..
+        } => v
+    );
+    assert!(!chain_certs().all(|cert| filter.contains(cert.cert().cert_id())));
+
+    // The size of the filter is a function of the number of cached
+    // certificates (none).
+    assert_eq!(v1::CertFuseFilter::from(filter).fingerprints.len(), 12);
+
+    // Push the chain to the client over this connection (handshake is
+    // incomplete!)
+    conn.push_chain(&chain).await;
+
+    // The client processes messages in order, so once the PONG is received the
+    // certificates have been added to the cache.
+    conn.send(Ok(ServerToClient::Ping)).await;
+    assert_matches!(conn.recv().await.into_inner(), ClientToServer::Pong);
+    conn.close().await;
+
+    // The HELLO of the next connection must report the cached certificates.
+    let mut conn = client.new_connection().await;
+    let filter = assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::ClientHello {
+            cert_cache_filter: Some(v),
+            ..
+        } => v
+    );
+    for cert in chain_certs() {
+        assert!(filter.contains(cert.cert().cert_id()));
+    }
+
+    // The size of the filter is a function of the number of cached
+    // certificates (the intermediates and leaf).
+    assert_eq!(v1::CertFuseFilter::from(filter).fingerprints.len(), 24);
+
+    // (note: handshake still incomplete)
 
     client.shutdown().await;
 }

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use rc_crypto::connection_id::IdNonce;
+use rc_x509_proto_helpers::CertFuseFilter;
 use tokio_util::bytes::Bytes;
 
 use crate::{app_info::AppInfo, codec::ClientToServer, instance_state::InstanceState};
@@ -20,6 +21,7 @@ use crate::{app_info::AppInfo, codec::ClientToServer, instance_state::InstanceSt
 pub(super) fn build_hello(
     app_info: &AppInfo,
     instance_state: &InstanceState,
+    cert_cache_filter: Option<CertFuseFilter>,
 ) -> (IdNonce, ClientToServer) {
     let nonce = IdNonce::default();
     let client_nonce = Bytes::copy_from_slice(nonce.as_bytes());
@@ -36,6 +38,7 @@ pub(super) fn build_hello(
             app_name: app_info.name().clone(),       // Refclone
             app_version: app_info.version().clone(), // Refclone
             metadata: instance_state.host_metadata().latest(),
+            cert_cache_filter,
         },
     )
 }
@@ -57,6 +60,7 @@ mod tests {
         let (_nonce, hello) = build_hello(
             &AppInfo::new("test", "0.0.0"),
             &InstanceState::new(publisher),
+            None,
         );
 
         let wire: v1::ClientToServer =

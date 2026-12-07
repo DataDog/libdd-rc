@@ -47,6 +47,7 @@ mod mocks;
 mod tests {
     use proptest::prelude::*;
     use rc_crypto::certificate::id::CertId;
+    use rc_x509_proto_helpers::CertFuseFilter;
     use tokio_util::bytes::Bytes;
 
     pub(crate) fn arbitrary_bytes(
@@ -69,6 +70,20 @@ mod tests {
     pub(crate) fn arbitrary_cert_id() -> impl Strategy<Value = CertId> {
         prop::collection::vec(any::<u8>(), CertId::MIN_LENGTH..=CertId::MAX_LENGTH)
             .prop_map(|v| CertId::try_from(v).expect("valid length cert ID"))
+    }
+
+    /// Generate an optional [`CertFuseFilter`] containing an arbitrary set of
+    /// distinct [`CertId`].
+    pub(crate) fn arbitrary_cert_fuse_filter() -> impl Strategy<Value = Option<CertFuseFilter>> {
+        prop::option::of(
+            prop::collection::hash_set(any::<u128>(), 0..50).prop_map(|ids| {
+                let ids = ids
+                    .into_iter()
+                    .map(|v| CertId::try_from(v.to_be_bytes().as_slice()).unwrap())
+                    .collect::<Vec<_>>();
+                CertFuseFilter::new(&ids).expect("filter construction")
+            }),
+        )
     }
 }
 

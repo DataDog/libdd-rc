@@ -29,11 +29,8 @@ use rc_x509_client::{
     host_runtime::CorrelationId,
 };
 use rc_x509_proto::{magic_tunnel::v1::magic_tunnel_response, protocol::v1};
-use rc_x509_test_client_harness::{
-    TestClientBuilder,
-    client::{TestConn, conn_id_to_proto},
-    logging,
-};
+use rc_x509_proto_helpers::connection_id_to_proto;
+use rc_x509_test_client_harness::{TestClientBuilder, client::TestConn, logging};
 use rc_x509_test_helpers::test_issuer::{TestCA, TestChain, ValidChain, arbitrary_chain};
 use rc_x509_trust::chain::MAX_INTERMEDIATES;
 use tokio_util::bytes::Bytes;
@@ -64,7 +61,7 @@ async fn test_dispatch_happy_path() {
     conn.push_chain(&chain).await;
 
     // Perform the connection handshake to obtain the connection ID.
-    let connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request:
     let request = conn.new_magic_tunnel_dispatch(
@@ -134,7 +131,7 @@ async fn test_dispatch_handler_error() {
     conn.push_chain(&chain).await;
 
     // Perform the connection handshake to obtain the connection ID.
-    let connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request:
     let request = conn.new_magic_tunnel_dispatch(
@@ -177,6 +174,135 @@ async fn test_dispatch_handler_error() {
         magic_tunnel_response::Result::HandlerError(v) => v
     );
     assert_eq!(handler_error, HANDLER_ERROR);
+
+    // Signal the client library shutdown:
+    client.shutdown().await;
+}
+
+/// Deferred dispatches are bounded by the configured payload size limit - once
+/// reached, further dispatches that must be deferred are refused until a
+/// deferred dispatch completes.
+#[tokio::test]
+async fn test_deferred_limit() {
+    logging::init();
+
+    // The limit fits 4 deferred dispatches, refusing the 5th.
+    //
+    // The verified payload is the encoded dispatch request, which is slightly
+    // larger than the application request bytes.
+    const REQUEST_LEN: usize = 10_000;
+    const LIMIT: usize = 4 * REQUEST_LEN + REQUEST_LEN / 2;
+    let request = Bytes::from(vec![42; REQUEST_LEN]);
+
+    let chain_a = TestChain::build(&CA, 1, &ValidChain::default());
+    let chain_b = TestChain::build(&CA, 1, &ValidChain::default());
+
+    let mut client = TestClientBuilder::default()
+        .with_testing_roots(chain_a.root()) // Both chains use same CA.
+        .with_max_deferred_payload_bytes(LIMIT)
+        .build();
+    let mut conn = client.new_connection().await;
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
+
+    let mut make_correlation_id = (0..).map(CorrelationId::new);
+
+    // 1. Defer a single dispatch for chain A.
+    let correlation_id_a = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id_a,
+        &chain_a.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::ChainFetch { .. }
+    );
+
+    // 2. Defer 3 dispatches for chain B, reaching the limit.
+    for i in 0..3 {
+        let correlation_id = make_correlation_id.next().unwrap();
+        conn.send(Ok(conn.new_magic_tunnel_dispatch(
+            correlation_id,
+            &chain_b.leaf,
+            URI,
+            request.clone(),
+        )))
+        .await;
+
+        // Only the first deferral for this leaf causes a fetch.
+        if i == 0 {
+            assert_matches!(
+                conn.recv().await.into_inner(),
+                ClientToServer::ChainFetch { .. }
+            );
+        }
+    }
+
+    // 3. The 5th deferred dispatch is refused.
+    let correlation_id = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id,
+        &chain_b.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::DispatchResponse {
+            correlation_id: got,
+            result: v1::dispatch_response::Result::Error(e),
+        } => {
+            assert_eq!(got, correlation_id);
+            assert_eq!(
+                e,
+                v1::dispatch_response::DispatchError::DeferredLimitReached as i32
+            );
+        }
+    );
+
+    // 4. Complete the chain A dispatch.
+    conn.push_chain(&chain_a).await;
+    assert_eq!(
+        conn.get_application_dispatch().await.correlation_id(),
+        correlation_id_a
+    );
+
+    // 5. Which frees space for exactly one more deferred dispatch.
+    let correlation_id = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id,
+        &chain_b.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    // (no fetch request - because it's not the first deferral for this cert)
+
+    // But another dispatch will fail because the limit has been reached again:
+    let correlation_id = make_correlation_id.next().unwrap();
+    conn.send(Ok(conn.new_magic_tunnel_dispatch(
+        correlation_id,
+        &chain_b.leaf,
+        URI,
+        request.clone(),
+    )))
+    .await;
+    assert_matches!(
+        conn.recv().await.into_inner(),
+        ClientToServer::DispatchResponse {
+            correlation_id: got,
+            result: v1::dispatch_response::Result::Error(e),
+        } => {
+            assert_eq!(got, correlation_id);
+            assert_eq!(
+                e,
+                v1::dispatch_response::DispatchError::DeferredLimitReached as i32
+            );
+        }
+    );
 
     // Signal the client library shutdown:
     client.shutdown().await;
@@ -286,7 +412,7 @@ async fn test_prop_fatal_chain_defect(chain: TestChain) {
 
     // Perform the connection handshake to obtain the connection ID and drive
     // the client into the ready state.
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request:
     let request = conn.new_magic_tunnel_dispatch(
@@ -329,7 +455,7 @@ async fn test_prop_fatal_dispatch_defect(chain: TestChain, defect: DispatchDefec
 
     // Perform the connection handshake to obtain the connection ID and drive
     // the client into the ready state.
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a defective dispatch request:
     let mut request = conn.new_magic_tunnel_dispatch(
@@ -420,7 +546,7 @@ async fn test_prop_deferred_dispatch(
 
     // Perform a handshake to generate the connection ID and get the client into
     // the "active" state where it will accept dispatches.
-    let connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // Helper to create sequential correlation IDs.
     let mut make_correlation_id = (0..).map(CorrelationId::new);
@@ -523,7 +649,7 @@ async fn test_prop_excessively_long_chain(chain: TestChain) {
     let mut conn = client.new_connection().await;
 
     // No certs are pushed to the client before the handshake.
-    let _connection_id = conn_id_to_proto(conn.perform_handshake().await);
+    let _connection_id = connection_id_to_proto(&conn.perform_handshake().await);
 
     // 1. The server sends a dispatch request signed by the leaf of an insanely
     //    long chain:

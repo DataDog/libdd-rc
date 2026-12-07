@@ -19,7 +19,7 @@ name = "rc-x509-test-client-harness"
 #
 # Keeping them in-sync will let us target specific client versions when
 # importing this library in other systems.
-version = "0.3.0"
+version = "0.4.0"
 
 edition.workspace = true
 license.workspace = true
@@ -31,11 +31,12 @@ workspace = true
 
 [dependencies]
 # Keep the '=' prefix in the version, pinning to an exact version.
-rc-x509-client = { version = "=0.3.0", path = "../rc-x509-client", default-features = false }
+rc-x509-client = { version = "=0.4.0", path = "../rc-x509-client", default-features = false }
 
 assert_matches = "1.5.0"
 rc-crypto.workspace = true
 rc-x509-proto.workspace = true
+rc-x509-proto-helpers.workspace = true
 rc-x509-test-helpers = { workspace = true, features = ["test-issuer"] }
 rc-x509-trust.workspace = true
 rc-x509-roots.workspace = true
@@ -49,12 +50,14 @@ default = ["fips"]
 fips = [
 	"rc-x509-client/fips",
 	"rc-crypto/fips",
+	"rc-x509-proto-helpers/fips",
 	"rc-x509-test-helpers/fips",
 	"rc-x509-trust/fips",
 ]
 non-fips = [
 	"rc-x509-client/non-fips",
 	"rc-crypto/non-fips",
+	"rc-x509-proto-helpers/non-fips",
 	"rc-x509-test-helpers/non-fips",
 	"rc-x509-trust/non-fips",
 ]
