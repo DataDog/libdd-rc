@@ -21,6 +21,7 @@ pub mod codec;
 pub mod connection;
 pub mod dispatch;
 pub mod entrypoint;
+mod host_metadata;
 pub mod host_runtime;
 mod instance_state;
 mod payload;
@@ -29,6 +30,7 @@ mod shutdown_signal;
 
 pub use abort_on_drop::*;
 pub use app_info::*;
+pub use host_metadata::*;
 pub use payload::*;
 pub use prod_sealed::*;
 pub use shutdown_signal::*;
@@ -52,6 +54,16 @@ mod tests {
         size: impl Into<prop::collection::SizeRange>,
     ) -> impl Strategy<Value = Bytes> {
         prop::collection::vec(any::<u8>(), size).prop_map(Bytes::from)
+    }
+
+    /// Generate an arbitrary set of host tags.
+    pub(crate) fn arbitrary_tags()
+    -> impl Strategy<Value = std::sync::Arc<std::collections::BTreeSet<String>>> {
+        prop::collection::btree_set(
+            any::<String>().prop_filter("normalised tags are never empty", |v| !v.is_empty()),
+            0..8,
+        )
+        .prop_map(std::sync::Arc::new)
     }
 
     /// Generate an arbitrary, valid-length [`CertId`].

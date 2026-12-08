@@ -87,6 +87,7 @@ async fn test_handshake() {
             version_info,
             app_name,
             app_version,
+            metadata,
             cert_cache_filter,
         } => {
             assert_eq!(client_nonce.len(), 16); // 128 bits of randomness
@@ -96,6 +97,7 @@ async fn test_handshake() {
             assert_eq!(reconnection_data, None);
             assert_eq!(app_name.to_string(), "test");
             assert_eq!(app_version.to_string(), "0.0.0");
+            assert!(metadata.tags().is_empty());
 
             // A filter describing the (empty) certificate cache is provided.
             assert!(cert_cache_filter.is_some());

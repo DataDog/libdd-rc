@@ -30,6 +30,7 @@ use crate::{
         GracefulDisconnectionCount, LastConnectedDuration, ReconnectionData,
         UngracefulDisconnectionCount,
     },
+    host_metadata::HostMetadata,
     host_runtime::CorrelationId,
 };
 
@@ -62,6 +63,9 @@ pub enum ClientToServer {
         app_name: AppName,
         /// An opaque version string reported by the host application.
         app_version: AppVersion,
+        /// The latest metadata set by the host application, sent as the
+        /// initial metadata snapshot.
+        metadata: HostMetadata,
         /// A summary of the certificates in the local certificate cache, if
         /// the filter could be constructed.
         #[cfg_attr(
@@ -118,6 +122,7 @@ impl From<ClientToServer> for Bytes {
                 version_info,
                 app_name,
                 app_version,
+                metadata,
                 cert_cache_filter,
             } => Message::ClientHello(v1::ClientHello {
                 graceful_disconnection_count: graceful.as_raw(),
@@ -134,7 +139,11 @@ impl From<ClientToServer> for Bytes {
                 version_pre: version_info.pre().map(|v| v.to_string()),
                 app_name: app_name.to_string(),
                 app_version: app_version.to_string(),
-                metadata_snapshot: None,
+                metadata_snapshot: Some(v1::MetadataSnapshot {
+                    host_tags: metadata.tags().iter().cloned().collect(),
+                    // TODO: report integration metadata.
+                    integration_metadata: Default::default(),
+                }),
                 cert_cache_filter: cert_cache_filter.map(v1::CertFuseFilter::from),
             }),
 
@@ -189,6 +198,7 @@ mod tests {
                     version_info: a_version,
                     app_name: a_app_name,
                     app_version: a_app_version,
+                    metadata: a_metadata,
                     cert_cache_filter: a_filter,
                 },
                 ClientToServer::ClientHello {
@@ -200,6 +210,7 @@ mod tests {
                     version_info: b_version,
                     app_name: b_app_name,
                     app_version: b_app_version,
+                    metadata: b_metadata,
                     cert_cache_filter: b_filter,
                 },
             ) => {
@@ -211,6 +222,7 @@ mod tests {
                     && a_version == b_version
                     && a_app_name == b_app_name
                     && a_app_version == b_app_version
+                    && a_metadata == b_metadata
                     // CertFuseFilter has no PartialEq impl, compare the wire
                     // representations.
                     && a_filter.clone().map(v1::CertFuseFilter::from)

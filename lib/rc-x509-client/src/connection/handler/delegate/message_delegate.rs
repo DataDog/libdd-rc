@@ -143,6 +143,7 @@ mod tests {
         },
         dispatch::new_dispatcher_interconnect,
         entrypoint::DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+        host_metadata::HostMetadata,
         mocks::{io::new_io_pair, mock_endpoint_hostname},
     };
 
@@ -271,6 +272,7 @@ mod tests {
                 version_info,
                 app_name,
                 app_version,
+                metadata,
                 cert_cache_filter,
             }) => {
                 assert_eq!(graceful.as_raw(), 0);
@@ -280,6 +282,7 @@ mod tests {
                 assert_eq!(version_info, BuildVersion::from_build());
                 assert_eq!(app_name.to_string(), "bananas");
                 assert_eq!(app_version.to_string(), "opaque 1.0.0");
+                assert_eq!(metadata, HostMetadata::default());
                 assert_eq!(client_nonce.len(), 16); // 128 bits of randomness.
 
                 // The mock verifier holds no certificate cache.

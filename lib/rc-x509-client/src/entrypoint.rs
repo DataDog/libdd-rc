@@ -30,6 +30,7 @@ use crate::{
     connection::{
         AttestationVerifier, ConnectionActor, ConnectionEvent, ConnectionUpdate, MessageDelegate,
     },
+    host_metadata::HostMetadataPublisher,
     host_runtime::Connection,
     instance_state::InstanceState,
 };
@@ -92,6 +93,9 @@ pub struct Main<V> {
     /// this entrypoint.
     verifier: V,
 
+    /// The latest metadata set through [`Main::host_metadata()`], reported on
+    /// every connection.
+    host_metadata: HostMetadataPublisher,
     /// The maximum total payload size (in bytes) of dispatch requests per
     /// connection that may be pending deferred verification at any one time.
     max_deferred_payload_bytes: usize,
@@ -110,12 +114,19 @@ impl Main<TrustStore<2, MemoryCertCache>> {
         Self {
             app_info,
             verifier,
+            host_metadata: HostMetadataPublisher::new(),
             max_deferred_payload_bytes: DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         }
     }
 }
 
 impl<V> Main<V> {
+    /// A handle to replace the metadata this instance reports, usable at any
+    /// time, including before [`LibraryEntrypoint::entrypoint()`] runs.
+    pub fn host_metadata(&self) -> HostMetadataPublisher {
+        self.host_metadata.clone()
+    }
+
     /// Replace the signature verifier with `v`, reducing the security of this
     /// client to whatever `v` enforces.
     ///
@@ -127,6 +138,7 @@ impl<V> Main<V> {
         Main {
             app_info: self.app_info,
             verifier: v,
+            host_metadata: self.host_metadata,
             max_deferred_payload_bytes: self.max_deferred_payload_bytes,
         }
     }
@@ -153,7 +165,7 @@ where
         shutdown: ShutdownSignal,
         conn_events: impl Stream<Item = ConnectionUpdate<IO>> + Send + Sync + 'static,
     ) {
-        let instance_state = Arc::new(InstanceState::default());
+        let instance_state = Arc::new(InstanceState::new(self.host_metadata));
 
         info!(
             version = %env!("CARGO_PKG_VERSION"),
