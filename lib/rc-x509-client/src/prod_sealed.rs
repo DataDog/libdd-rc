@@ -24,14 +24,10 @@
 //!
 //! In debug builds, [`ProdSealed`] can be implemented by external crates.
 
-cfg_select! {
-    debug_assertions => {
-        /// A trait that can only be `impl` in debug builds.
-        pub trait ProdSealed {}
-    }
-    _ => {
+/// A trait that can only be `impl` in debug builds.
+#[cfg(debug_assertions)]
+pub trait ProdSealed {}
 
-        /// A trait that can only be `impl` in debug builds.
-        pub(crate) trait ProdSealed {}
-    }
-}
+/// A trait that can only be `impl` in debug builds.
+#[cfg(not(debug_assertions))]
+pub(crate) trait ProdSealed {}
