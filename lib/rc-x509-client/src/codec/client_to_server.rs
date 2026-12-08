@@ -106,6 +106,14 @@ pub enum ClientToServer {
         #[cfg_attr(test, proptest(strategy = "crate::tests::arbitrary_cert_id()"))]
         cert_id: CertId,
     },
+
+    /// An update to the metadata previously reported in the
+    /// [`ClientToServer::ClientHello`], or in an earlier update.
+    MetadataUpdate {
+        /// The latest metadata set by the host application. Its host tags are
+        /// sent as the full set, replacing those previously reported.
+        metadata: HostMetadata,
+    },
 }
 
 /// Serialise this [`ClientToServer`] as a protobuf payload.
@@ -167,6 +175,14 @@ impl From<ClientToServer> for Bytes {
             ClientToServer::ChainFetch { cert_id } => Message::ChainFetch(v1::ChainFetch {
                 cert_id: Vec::from(cert_id).into(),
             }),
+
+            ClientToServer::MetadataUpdate { metadata } => {
+                Message::MetadataUpdate(v1::MetadataUpdate {
+                    host_tags: metadata.tags().iter().cloned().collect(),
+                    // TODO: report integration metadata.
+                    integration_metadata: Default::default(),
+                })
+            }
         };
 
         encode(&v1::ClientToServer {
@@ -180,6 +196,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::host_metadata::HostMetadataPublisher;
 
     /// Compare two [`ClientToServer`] for equality.
     ///
@@ -253,14 +270,42 @@ mod tests {
                 ClientToServer::ChainFetch { cert_id: b_id },
             ) => a_id.as_dangerous_comparable() == b_id.as_dangerous_comparable(),
             (
+                ClientToServer::MetadataUpdate {
+                    metadata: a_metadata,
+                },
+                ClientToServer::MetadataUpdate {
+                    metadata: b_metadata,
+                },
+            ) => a_metadata == b_metadata,
+            (
                 ClientToServer::Pong
                 | ClientToServer::ClientHello { .. }
                 | ClientToServer::DispatchResponse { .. }
                 | ClientToServer::ProtocolError { .. }
-                | ClientToServer::ChainFetch { .. },
+                | ClientToServer::ChainFetch { .. }
+                | ClientToServer::MetadataUpdate { .. },
                 _,
             ) => false,
         }
+    }
+
+    #[test]
+    fn test_metadata_update_encodes_host_tags() {
+        let publisher = HostMetadataPublisher::new();
+        publisher.set_tags(["env:prod", "app:web"]);
+
+        let msg = ClientToServer::MetadataUpdate {
+            metadata: publisher.latest(),
+        };
+
+        let wire: v1::ClientToServer =
+            rc_x509_proto::decode(Bytes::from(msg)).expect("valid encoding");
+        let update = match wire.message {
+            Some(Message::MetadataUpdate(v)) => v,
+            other => panic!("unexpected message {other:?}"),
+        };
+        assert_eq!(update.host_tags, ["app:web", "env:prod"]);
+        assert!(update.integration_metadata.is_empty());
     }
 
     proptest! {
