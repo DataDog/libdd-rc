@@ -79,6 +79,24 @@ pub struct DetachedSignature {
     pub signature: Bytes,
 }
 
+/// A single CRL pushed by the server, as received on the wire.
+///
+/// This is untrusted input - the application is responsible for verifying
+/// `crl_der` is signed by the certificate identified by `issuer_cert_id` (and
+/// that the issuer is trusted) before use.
+#[derive(Debug, PartialEq)]
+#[cfg_attr(feature = "fuzzing", derive(arbitrary::Arbitrary))]
+pub struct UntrustedCrl {
+    /// The Subject Key Identifier (SKI) of the certificate that issued
+    /// `crl_der`.
+    #[cfg_attr(feature = "fuzzing", arbitrary(with = crate::fuzzing::arbitrary_bytes))]
+    pub issuer_cert_id: Bytes,
+
+    /// The DER-encoded CRL.
+    #[cfg_attr(feature = "fuzzing", arbitrary(with = crate::fuzzing::arbitrary_bytes))]
+    pub crl_der: Bytes,
+}
+
 /// All possible messages originating from the RC delivery backend, to an RC
 /// client.
 #[derive(Debug, PartialEq)]
@@ -131,6 +149,12 @@ pub enum ServerToClient {
     /// Set the opaque [`ReconnectionData`] to reflect back to the server on any
     /// subsequent new connection.
     SetReconnectionData(ReconnectionData),
+
+    /// The server has pushed a batch of CRLs to the client, in wire order.
+    ///
+    /// The application is responsible for parsing and validating these bytes
+    /// before use.
+    CrlPush(Vec<UntrustedCrl>),
 }
 
 /// Try to parse a protobuf encoded payload into a [`ServerToClient`].
@@ -172,6 +196,15 @@ impl TryFrom<&[u8]> for ServerToClient {
             Message::SetReconnectionData(v) => {
                 Self::SetReconnectionData(ReconnectionData::new(v.opaque))
             }
+            Message::CrlPush(push) => Self::CrlPush(
+                push.crl
+                    .into_iter()
+                    .map(|v| UntrustedCrl {
+                        issuer_cert_id: v.issuer_cert_id,
+                        crl_der: v.crl_der,
+                    })
+                    .collect(),
+            ),
         })
     }
 }

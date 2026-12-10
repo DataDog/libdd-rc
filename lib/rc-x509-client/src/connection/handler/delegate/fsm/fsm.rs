@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, trace, warn};
 
 use crate::{
-    codec::{ClientToServer, ProtocolError},
+    codec::{ClientToServer, ProtocolError, UntrustedCrl},
     connection::{
         AttestationVerifier,
         handler::{
@@ -159,6 +159,24 @@ where
                 .await
             }
         }
+    }
+
+    /// Process a batch of (untrusted!) CRLs pushed by the server.
+    ///
+    /// CRL verification and storage is not yet implemented - the CRLs are
+    /// logged and discarded.
+    pub(crate) async fn handle_crl_push<IO>(
+        self,
+        _reply: &mut IO,
+        crls: Vec<UntrustedCrl>,
+    ) -> State<V>
+    where
+        IO: SendToServer,
+        State<V>: From<Self>,
+    {
+        warn!(n_crls = crls.len(), "ignoring unimplemented CRL push");
+
+        State::from(self)
     }
 
     /// Return the connected [`EndpointHostname`] this FSM is using to verify

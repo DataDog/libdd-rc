@@ -11,6 +11,7 @@ import "rc/x509/protocol/v1/handshake.proto";
 import "rc/x509/protocol/v1/metadata.proto";
 import "rc/x509/protocol/v1/ping.proto";
 import "rc/x509/protocol/v1/protocol_error.proto";
+import "rc/x509/protocol/v1/revocation.proto";
 
 option go_package = "github.com/DataDog/libdd-rc/ffi-hosts/go/rcproto/protocol;protocolv1";
 
@@ -50,6 +51,14 @@ message ServerToClient {
     // Update the reconnection data the client should present in a subsequent
     // reconnection (if any).
     SetReconnectionData set_reconnection_data = 5;
+
+    // The server is pushing one or more CRLs to the client, keyed by issuer
+    // cert ID. This can occur at any time.
+    //
+    // The client MUST respond with a `ClientRevocationState` once applied, or
+    // close the connection with a protocol error if the CRLs cannot be
+    // accepted - see `CrlPush`.
+    CrlPush crl_push = 6;
   }
 }
 
@@ -73,5 +82,9 @@ message ClientToServer {
 
     // A partial update to the client metadata.
     MetadataUpdate metadata_update = 6;
+
+    // The full set of CRLs currently held by the client, sent as positive
+    // confirmation after applying a `CrlPush`.
+    ClientRevocationState revocation_state = 7;
   }
 }

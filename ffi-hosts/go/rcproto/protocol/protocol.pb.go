@@ -35,6 +35,7 @@ type ServerToClient struct {
 	//	*ServerToClient_Dispatch
 	//	*ServerToClient_ClientHelloAck
 	//	*ServerToClient_SetReconnectionData
+	//	*ServerToClient_CrlPush
 	Message       isServerToClient_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -122,6 +123,15 @@ func (x *ServerToClient) GetSetReconnectionData() *SetReconnectionData {
 	return nil
 }
 
+func (x *ServerToClient) GetCrlPush() *CrlPush {
+	if x != nil {
+		if x, ok := x.Message.(*ServerToClient_CrlPush); ok {
+			return x.CrlPush
+		}
+	}
+	return nil
+}
+
 type isServerToClient_Message interface {
 	isServerToClient_Message()
 }
@@ -155,6 +165,16 @@ type ServerToClient_SetReconnectionData struct {
 	SetReconnectionData *SetReconnectionData `protobuf:"bytes,5,opt,name=set_reconnection_data,json=setReconnectionData,proto3,oneof"`
 }
 
+type ServerToClient_CrlPush struct {
+	// The server is pushing one or more CRLs to the client, keyed by issuer
+	// cert ID. This can occur at any time.
+	//
+	// The client MUST respond with a `ClientRevocationState` once applied, or
+	// close the connection with a protocol error if the CRLs cannot be
+	// accepted - see `CrlPush`.
+	CrlPush *CrlPush `protobuf:"bytes,6,opt,name=crl_push,json=crlPush,proto3,oneof"`
+}
+
 func (*ServerToClient_Ping) isServerToClient_Message() {}
 
 func (*ServerToClient_CertificatePush) isServerToClient_Message() {}
@@ -164,6 +184,8 @@ func (*ServerToClient_Dispatch) isServerToClient_Message() {}
 func (*ServerToClient_ClientHelloAck) isServerToClient_Message() {}
 
 func (*ServerToClient_SetReconnectionData) isServerToClient_Message() {}
+
+func (*ServerToClient_CrlPush) isServerToClient_Message() {}
 
 // Messages from an RC client, to the RC backend server.
 type ClientToServer struct {
@@ -176,6 +198,7 @@ type ClientToServer struct {
 	//	*ClientToServer_ProtocolError
 	//	*ClientToServer_ChainFetch
 	//	*ClientToServer_MetadataUpdate
+	//	*ClientToServer_RevocationState
 	Message       isClientToServer_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -272,6 +295,15 @@ func (x *ClientToServer) GetMetadataUpdate() *MetadataUpdate {
 	return nil
 }
 
+func (x *ClientToServer) GetRevocationState() *ClientRevocationState {
+	if x != nil {
+		if x, ok := x.Message.(*ClientToServer_RevocationState); ok {
+			return x.RevocationState
+		}
+	}
+	return nil
+}
+
 type isClientToServer_Message interface {
 	isClientToServer_Message()
 }
@@ -306,6 +338,12 @@ type ClientToServer_MetadataUpdate struct {
 	MetadataUpdate *MetadataUpdate `protobuf:"bytes,6,opt,name=metadata_update,json=metadataUpdate,proto3,oneof"`
 }
 
+type ClientToServer_RevocationState struct {
+	// The full set of CRLs currently held by the client, sent as positive
+	// confirmation after applying a `CrlPush`.
+	RevocationState *ClientRevocationState `protobuf:"bytes,7,opt,name=revocation_state,json=revocationState,proto3,oneof"`
+}
+
 func (*ClientToServer_Pong) isClientToServer_Message() {}
 
 func (*ClientToServer_ClientHello) isClientToServer_Message() {}
@@ -318,18 +356,21 @@ func (*ClientToServer_ChainFetch) isClientToServer_Message() {}
 
 func (*ClientToServer_MetadataUpdate) isClientToServer_Message() {}
 
+func (*ClientToServer_RevocationState) isClientToServer_Message() {}
+
 var File_rc_x509_protocol_v1_protocol_proto protoreflect.FileDescriptor
 
 const file_rc_x509_protocol_v1_protocol_proto_rawDesc = "" +
 	"\n" +
-	"\"rc/x509/protocol/v1/protocol.proto\x12\x13rc.x509.protocol.v1\x1a\x1frc/x509/protocol/v1/chain.proto\x1a\"rc/x509/protocol/v1/dispatch.proto\x1a#rc/x509/protocol/v1/handshake.proto\x1a\"rc/x509/protocol/v1/metadata.proto\x1a\x1erc/x509/protocol/v1/ping.proto\x1a(rc/x509/protocol/v1/protocol_error.proto\"\x94\x03\n" +
+	"\"rc/x509/protocol/v1/protocol.proto\x12\x13rc.x509.protocol.v1\x1a\x1frc/x509/protocol/v1/chain.proto\x1a\"rc/x509/protocol/v1/dispatch.proto\x1a#rc/x509/protocol/v1/handshake.proto\x1a\"rc/x509/protocol/v1/metadata.proto\x1a\x1erc/x509/protocol/v1/ping.proto\x1a(rc/x509/protocol/v1/protocol_error.proto\x1a$rc/x509/protocol/v1/revocation.proto\"\xcf\x03\n" +
 	"\x0eServerToClient\x12/\n" +
 	"\x04ping\x18\x01 \x01(\v2\x19.rc.x509.protocol.v1.PingH\x00R\x04ping\x12Q\n" +
 	"\x10certificate_push\x18\x02 \x01(\v2$.rc.x509.protocol.v1.CertificatePushH\x00R\x0fcertificatePush\x12B\n" +
 	"\bdispatch\x18\x03 \x01(\v2$.rc.x509.protocol.v1.DispatchRequestH\x00R\bdispatch\x12O\n" +
 	"\x10client_hello_ack\x18\x04 \x01(\v2#.rc.x509.protocol.v1.ClientHelloAckH\x00R\x0eclientHelloAck\x12^\n" +
-	"\x15set_reconnection_data\x18\x05 \x01(\v2(.rc.x509.protocol.v1.SetReconnectionDataH\x00R\x13setReconnectionDataB\t\n" +
-	"\amessage\"\xbf\x03\n" +
+	"\x15set_reconnection_data\x18\x05 \x01(\v2(.rc.x509.protocol.v1.SetReconnectionDataH\x00R\x13setReconnectionData\x129\n" +
+	"\bcrl_push\x18\x06 \x01(\v2\x1c.rc.x509.protocol.v1.CrlPushH\x00R\acrlPushB\t\n" +
+	"\amessage\"\x98\x04\n" +
 	"\x0eClientToServer\x12/\n" +
 	"\x04pong\x18\x01 \x01(\v2\x19.rc.x509.protocol.v1.PongH\x00R\x04pong\x12E\n" +
 	"\fclient_hello\x18\x02 \x01(\v2 .rc.x509.protocol.v1.ClientHelloH\x00R\vclientHello\x12C\n" +
@@ -337,7 +378,8 @@ const file_rc_x509_protocol_v1_protocol_proto_rawDesc = "" +
 	"\x0eprotocol_error\x18\x04 \x01(\v2(.rc.x509.protocol.v1.ClientProtocolErrorH\x00R\rprotocolError\x12B\n" +
 	"\vchain_fetch\x18\x05 \x01(\v2\x1f.rc.x509.protocol.v1.ChainFetchH\x00R\n" +
 	"chainFetch\x12N\n" +
-	"\x0fmetadata_update\x18\x06 \x01(\v2#.rc.x509.protocol.v1.MetadataUpdateH\x00R\x0emetadataUpdateB\t\n" +
+	"\x0fmetadata_update\x18\x06 \x01(\v2#.rc.x509.protocol.v1.MetadataUpdateH\x00R\x0emetadataUpdate\x12W\n" +
+	"\x10revocation_state\x18\a \x01(\v2*.rc.x509.protocol.v1.ClientRevocationStateH\x00R\x0frevocationStateB\t\n" +
 	"\amessageBFZDgithub.com/DataDog/libdd-rc/ffi-hosts/go/rcproto/protocol;protocolv1b\x06proto3"
 
 var (
@@ -354,19 +396,21 @@ func file_rc_x509_protocol_v1_protocol_proto_rawDescGZIP() []byte {
 
 var file_rc_x509_protocol_v1_protocol_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_rc_x509_protocol_v1_protocol_proto_goTypes = []any{
-	(*ServerToClient)(nil),      // 0: rc.x509.protocol.v1.ServerToClient
-	(*ClientToServer)(nil),      // 1: rc.x509.protocol.v1.ClientToServer
-	(*Ping)(nil),                // 2: rc.x509.protocol.v1.Ping
-	(*CertificatePush)(nil),     // 3: rc.x509.protocol.v1.CertificatePush
-	(*DispatchRequest)(nil),     // 4: rc.x509.protocol.v1.DispatchRequest
-	(*ClientHelloAck)(nil),      // 5: rc.x509.protocol.v1.ClientHelloAck
-	(*SetReconnectionData)(nil), // 6: rc.x509.protocol.v1.SetReconnectionData
-	(*Pong)(nil),                // 7: rc.x509.protocol.v1.Pong
-	(*ClientHello)(nil),         // 8: rc.x509.protocol.v1.ClientHello
-	(*DispatchResponse)(nil),    // 9: rc.x509.protocol.v1.DispatchResponse
-	(*ClientProtocolError)(nil), // 10: rc.x509.protocol.v1.ClientProtocolError
-	(*ChainFetch)(nil),          // 11: rc.x509.protocol.v1.ChainFetch
-	(*MetadataUpdate)(nil),      // 12: rc.x509.protocol.v1.MetadataUpdate
+	(*ServerToClient)(nil),        // 0: rc.x509.protocol.v1.ServerToClient
+	(*ClientToServer)(nil),        // 1: rc.x509.protocol.v1.ClientToServer
+	(*Ping)(nil),                  // 2: rc.x509.protocol.v1.Ping
+	(*CertificatePush)(nil),       // 3: rc.x509.protocol.v1.CertificatePush
+	(*DispatchRequest)(nil),       // 4: rc.x509.protocol.v1.DispatchRequest
+	(*ClientHelloAck)(nil),        // 5: rc.x509.protocol.v1.ClientHelloAck
+	(*SetReconnectionData)(nil),   // 6: rc.x509.protocol.v1.SetReconnectionData
+	(*CrlPush)(nil),               // 7: rc.x509.protocol.v1.CrlPush
+	(*Pong)(nil),                  // 8: rc.x509.protocol.v1.Pong
+	(*ClientHello)(nil),           // 9: rc.x509.protocol.v1.ClientHello
+	(*DispatchResponse)(nil),      // 10: rc.x509.protocol.v1.DispatchResponse
+	(*ClientProtocolError)(nil),   // 11: rc.x509.protocol.v1.ClientProtocolError
+	(*ChainFetch)(nil),            // 12: rc.x509.protocol.v1.ChainFetch
+	(*MetadataUpdate)(nil),        // 13: rc.x509.protocol.v1.MetadataUpdate
+	(*ClientRevocationState)(nil), // 14: rc.x509.protocol.v1.ClientRevocationState
 }
 var file_rc_x509_protocol_v1_protocol_proto_depIdxs = []int32{
 	2,  // 0: rc.x509.protocol.v1.ServerToClient.ping:type_name -> rc.x509.protocol.v1.Ping
@@ -374,17 +418,19 @@ var file_rc_x509_protocol_v1_protocol_proto_depIdxs = []int32{
 	4,  // 2: rc.x509.protocol.v1.ServerToClient.dispatch:type_name -> rc.x509.protocol.v1.DispatchRequest
 	5,  // 3: rc.x509.protocol.v1.ServerToClient.client_hello_ack:type_name -> rc.x509.protocol.v1.ClientHelloAck
 	6,  // 4: rc.x509.protocol.v1.ServerToClient.set_reconnection_data:type_name -> rc.x509.protocol.v1.SetReconnectionData
-	7,  // 5: rc.x509.protocol.v1.ClientToServer.pong:type_name -> rc.x509.protocol.v1.Pong
-	8,  // 6: rc.x509.protocol.v1.ClientToServer.client_hello:type_name -> rc.x509.protocol.v1.ClientHello
-	9,  // 7: rc.x509.protocol.v1.ClientToServer.dispatch:type_name -> rc.x509.protocol.v1.DispatchResponse
-	10, // 8: rc.x509.protocol.v1.ClientToServer.protocol_error:type_name -> rc.x509.protocol.v1.ClientProtocolError
-	11, // 9: rc.x509.protocol.v1.ClientToServer.chain_fetch:type_name -> rc.x509.protocol.v1.ChainFetch
-	12, // 10: rc.x509.protocol.v1.ClientToServer.metadata_update:type_name -> rc.x509.protocol.v1.MetadataUpdate
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	7,  // 5: rc.x509.protocol.v1.ServerToClient.crl_push:type_name -> rc.x509.protocol.v1.CrlPush
+	8,  // 6: rc.x509.protocol.v1.ClientToServer.pong:type_name -> rc.x509.protocol.v1.Pong
+	9,  // 7: rc.x509.protocol.v1.ClientToServer.client_hello:type_name -> rc.x509.protocol.v1.ClientHello
+	10, // 8: rc.x509.protocol.v1.ClientToServer.dispatch:type_name -> rc.x509.protocol.v1.DispatchResponse
+	11, // 9: rc.x509.protocol.v1.ClientToServer.protocol_error:type_name -> rc.x509.protocol.v1.ClientProtocolError
+	12, // 10: rc.x509.protocol.v1.ClientToServer.chain_fetch:type_name -> rc.x509.protocol.v1.ChainFetch
+	13, // 11: rc.x509.protocol.v1.ClientToServer.metadata_update:type_name -> rc.x509.protocol.v1.MetadataUpdate
+	14, // 12: rc.x509.protocol.v1.ClientToServer.revocation_state:type_name -> rc.x509.protocol.v1.ClientRevocationState
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_rc_x509_protocol_v1_protocol_proto_init() }
@@ -398,12 +444,14 @@ func file_rc_x509_protocol_v1_protocol_proto_init() {
 	file_rc_x509_protocol_v1_metadata_proto_init()
 	file_rc_x509_protocol_v1_ping_proto_init()
 	file_rc_x509_protocol_v1_protocol_error_proto_init()
+	file_rc_x509_protocol_v1_revocation_proto_init()
 	file_rc_x509_protocol_v1_protocol_proto_msgTypes[0].OneofWrappers = []any{
 		(*ServerToClient_Ping)(nil),
 		(*ServerToClient_CertificatePush)(nil),
 		(*ServerToClient_Dispatch)(nil),
 		(*ServerToClient_ClientHelloAck)(nil),
 		(*ServerToClient_SetReconnectionData)(nil),
+		(*ServerToClient_CrlPush)(nil),
 	}
 	file_rc_x509_protocol_v1_protocol_proto_msgTypes[1].OneofWrappers = []any{
 		(*ClientToServer_Pong)(nil),
@@ -412,6 +460,7 @@ func file_rc_x509_protocol_v1_protocol_proto_init() {
 		(*ClientToServer_ProtocolError)(nil),
 		(*ClientToServer_ChainFetch)(nil),
 		(*ClientToServer_MetadataUpdate)(nil),
+		(*ClientToServer_RevocationState)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

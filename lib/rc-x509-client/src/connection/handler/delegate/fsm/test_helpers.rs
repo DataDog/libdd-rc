@@ -26,7 +26,9 @@ use tokio_util::bytes::Bytes;
 
 use crate::{
     Payload,
-    codec::{ClientToServer, DetachedSignature, ServerToClient, tests::SAMPLE_CERT_DER},
+    codec::{
+        ClientToServer, DetachedSignature, ServerToClient, UntrustedCrl, tests::SAMPLE_CERT_DER,
+    },
     connection::{
         ReconnectionData,
         handler::{AttestationVerifier, ServerMessageDelegate as _, delegate::MessageDelegate},
@@ -91,6 +93,16 @@ pub(crate) fn any_server_to_client() -> impl Strategy<Value = ServerToClient> {
         }),
         arbitrary_bytes(0..1028)
             .prop_map(|v| ServerToClient::SetReconnectionData(ReconnectionData::new(v))),
+        prop::collection::vec(
+            (arbitrary_bytes(0..64), arbitrary_bytes(0..1028)).prop_map(
+                |(issuer_cert_id, crl_der)| UntrustedCrl {
+                    issuer_cert_id,
+                    crl_der
+                }
+            ),
+            0..4
+        )
+        .prop_map(ServerToClient::CrlPush),
     ]
 }
 
@@ -228,6 +240,7 @@ pub(crate) fn has_reply(v: &ServerToClient) -> bool {
         ServerToClient::Ping | ServerToClient::Dispatch { .. } => true,
         ServerToClient::CertificatePush(..)
         | ServerToClient::ClientHelloAck { .. }
-        | ServerToClient::SetReconnectionData(..) => false,
+        | ServerToClient::SetReconnectionData(..)
+        | ServerToClient::CrlPush(..) => false,
     }
 }
