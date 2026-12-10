@@ -93,7 +93,7 @@ where
     /// to the certificate cache.
     ///
     /// Calling this method requires locking the cache.
-    pub fn add<U>(&self, certs: U)
+    pub fn add_certs<U>(&self, certs: U)
     where
         U: Iterator<Item = UntrustedCert>,
     {
@@ -356,7 +356,7 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate.
-        store.add(
+        store.add_certs(
             chain
                 .intermediates
                 .iter()
@@ -384,7 +384,7 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate.
-        store.add(
+        store.add_certs(
             chain
                 .intermediates
                 .iter()
@@ -449,7 +449,7 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate, if included.
-        store.add(
+        store.add_certs(
             chain
                 .intermediates
                 .iter()
@@ -504,7 +504,7 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate.
-        store.add(
+        store.add_certs(
             chain
                 .intermediates
                 .iter()
