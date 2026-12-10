@@ -29,7 +29,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 rc-crypto.workspace = true
 rc-x509-proto.workspace = true
-rc-x509-proto-helpers = { version = "0.1.0", path = "..", default-features = false }
+rc-x509-proto-helpers = { version = "0.2.0", path = "..", default-features = false }
 
 # Used by build.rs to generate the seed corpus.
 #
