@@ -14,12 +14,12 @@
 
 use std::{fmt::Debug, sync::Arc};
 
-use rc_x509_trust::{EndpointHostname, cert::UntrustedCertBytes};
+use rc_x509_trust::{EndpointHostname, cert::UntrustedCertBytes, crl::UntrustedCrl};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, trace, warn};
 
 use crate::{
-    codec::{ClientToServer, ProtocolError, UntrustedCrl},
+    codec::{ClientToServer, ProtocolError},
     connection::{
         AttestationVerifier,
         handler::{
