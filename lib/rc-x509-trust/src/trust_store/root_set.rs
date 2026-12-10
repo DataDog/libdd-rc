@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use rc_crypto::certificate::id::{DangerousComparableId, IssuerCertId};
+use rc_crypto::certificate::id::{CertId, DangerousComparableId, IssuerCertId};
 use rc_x509_roots::RootCertificate;
 
 /// A set of one or more [`RootCertificate`] with helper methods.
@@ -33,6 +33,17 @@ impl<const N: usize> RootSet<N> {
     pub(crate) fn find(
         &self,
         needle: DangerousComparableId<IssuerCertId>,
+    ) -> Option<&RootCertificate> {
+        self.roots
+            .iter()
+            .find(|v| v.cert_id().as_dangerous_comparable() == needle)
+    }
+
+    /// Returns the root with a [`CertId`] matching the search `needle`, if
+    /// any.
+    pub(crate) fn find_by_cert_id(
+        &self,
+        needle: DangerousComparableId<CertId>,
     ) -> Option<&RootCertificate> {
         self.roots
             .iter()

@@ -12,13 +12,47 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use rc_crypto::certificate::id::{CertId, InvalidLength};
 use rustls_pki_types::UnixTime;
 use thiserror::Error;
 use x509_parser::error::X509Error;
 
+use crate::chain::ChainBuildError;
+
+/// Errors accepting a batch of CRLs.
+///
+/// If any CRL in a batch is rejected, the entire batch is discarded.
+#[derive(Debug, Error)]
+pub enum CrlAcceptError {
+    /// The issuer cert ID of a CRL is not a valid cert ID.
+    #[error("invalid CRL issuer cert ID: {0}")]
+    InvalidIssuerCertId(#[from] InvalidLength),
+
+    /// The CRL for `issuer_cert_id` violates the CRL acceptance criteria.
+    #[error("rejected CRL for issuer cert ID {issuer_cert_id}: {reason}")]
+    Rejected {
+        /// The cert ID of the (claimed) CRL issuer.
+        issuer_cert_id: CertId,
+
+        /// The acceptance criteria that was violated.
+        #[source]
+        reason: Box<CrlRejectReason>, // Boxed due to size.
+    },
+}
+
 /// The reason a single CRL was rejected.
 #[derive(Debug, Error)]
 pub enum CrlRejectReason {
+    /// The issuer certificate is not a known root, and is not in the local
+    /// certificate cache.
+    #[error("CRL issuer certificate not found")]
+    MissingIssuer,
+
+    /// A chain from the issuer certificate to a known root cannot be built from
+    /// the local certificate cache.
+    #[error("cannot build chain to CRL issuer: {0}")]
+    IssuerChainBuild(#[from] ChainBuildError),
+
     /// The issuer certificate does not have the `cRLSign` key usage bit set.
     #[error("CRL issuer certificate does not have the cRLSign key usage")]
     IssuerNotCrlSigner,
@@ -77,5 +111,19 @@ pub enum CrlRejectReason {
         now: UnixTime,
         /// The CRL nextUpdate.
         next_update: UnixTime,
+    },
+
+    /// The CRL is not newer than the CRL already held for this issuer, and is
+    /// not byte-identical to it.
+    #[error(
+        "CRL is not newer than the existing CRL (existing this_update={}, this_update={})",
+        .existing_this_update.as_secs(),
+        .this_update.as_secs(),
+    )]
+    NotNewer {
+        /// The thisUpdate of the CRL already held.
+        existing_this_update: UnixTime,
+        /// The thisUpdate of the rejected CRL.
+        this_update: UnixTime,
     },
 }

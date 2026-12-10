@@ -182,7 +182,7 @@ fn to_unix_time(t: ASN1Time) -> UnixTime {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use assert_matches::assert_matches;
@@ -198,7 +198,7 @@ mod tests {
 
     use super::*;
 
-    static CA: TestCA = TestCA::new();
+    pub(crate) static CA: TestCA = TestCA::new();
 
     /// Call [`AcceptedCrl::try_accept()`] for `crl`, claiming to be issued by
     /// `issuer`.
@@ -226,7 +226,7 @@ mod tests {
     }
 
     /// CRL defects that MUST be rejected by [`AcceptedCrl::try_accept()`].
-    fn arbitrary_invalid_crl() -> impl Strategy<Value = DefectiveCrl<CrlRejectReason>> {
+    pub(crate) fn arbitrary_invalid_crl() -> impl Strategy<Value = DefectiveCrl<CrlRejectReason>> {
         prop_oneof![
             DefectiveCrl::rejected(
                 "Expired",

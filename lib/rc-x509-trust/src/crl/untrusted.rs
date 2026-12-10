@@ -19,7 +19,7 @@ use bytes::Bytes;
 /// This is untrusted input - the application is responsible for verifying
 /// `crl_der` is signed by the certificate identified by `issuer_cert_id` (and
 /// that the issuer is trusted) before use.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 #[cfg_attr(feature = "fuzzing", derive(arbitrary::Arbitrary))]
 pub struct UntrustedCrl {
     /// The Subject Key Identifier (SKI) of the certificate that issued
