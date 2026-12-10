@@ -14,7 +14,7 @@
 
 use bytes::Bytes;
 use rc_crypto::certificate::{
-    Certificate, Fingerprint, InvalidDer,
+    Certificate, Fingerprint, InvalidDer, KeyUsage,
     id::{CertId, IssuerCertId},
 };
 use valuable::Valuable;
@@ -85,6 +85,12 @@ impl UntrustedCert {
     /// Return the [`IssuerCertId`] that claims to have signed this certificate.
     pub fn issuer_cert_id(&self) -> &IssuerCertId {
         self.0.issuer_cert_id()
+    }
+
+    /// Return the [`KeyUsage`] of this certificate, or [`None`] if the
+    /// certificate has no Key Usage extension.
+    pub fn key_usage(&self) -> Option<&KeyUsage> {
+        self.0.key_usage()
     }
 
     /// Unwrap the [`UntrustedCert`], marking it as trusted at the type level.

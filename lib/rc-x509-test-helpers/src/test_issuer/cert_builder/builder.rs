@@ -13,7 +13,10 @@
 // limitations under the License.
 
 use rc_crypto::{certificate::Certificate, keys::PrivateKey};
-use rcgen::{CertificateParams, CertifiedIssuer, CustomExtension, ExtendedKeyUsagePurpose, IsCa};
+use rcgen::{
+    CertificateParams, CertifiedIssuer, CustomExtension, ExtendedKeyUsagePurpose, IsCa,
+    KeyUsagePurpose,
+};
 use time::OffsetDateTime;
 
 use crate::test_issuer::Identity;
@@ -46,6 +49,9 @@ pub struct Params {
     /// Override the `basicConstraints` CA assertion set by the template.
     pub(crate) is_ca: Option<IsCa>,
 
+    /// Override the Key Usages set by the template.
+    pub(crate) key_usages: Option<Vec<KeyUsagePurpose>>,
+
     /// Additional extensions to place in the certificate.
     pub(crate) custom_extensions: Vec<CustomExtension>,
 }
@@ -76,6 +82,9 @@ impl Params {
         // assigns `is_ca` unconditionally as part of its role.
         if let Some(is_ca) = self.is_ca {
             tbs.is_ca = is_ca;
+        }
+        if let Some(key_usages) = self.key_usages {
+            tbs.key_usages = key_usages;
         }
 
         tbs.custom_extensions.extend(self.custom_extensions);
@@ -112,6 +121,7 @@ where
                 not_after: None,
                 extended_key_usages: None,
                 is_ca: None,
+                key_usages: None,
                 custom_extensions: vec![],
             },
             template,
@@ -142,6 +152,12 @@ where
     /// otherwise set for this certificate's role.
     pub fn set_is_ca(&mut self, is_ca: IsCa) {
         self.params.is_ca = Some(is_ca);
+    }
+
+    /// Override the Key Usages the template would otherwise set for this
+    /// certificate's role.
+    pub fn set_key_usages(&mut self, key_usages: Vec<KeyUsagePurpose>) {
+        self.params.key_usages = Some(key_usages);
     }
 
     /// Place an additional extension in the certificate.

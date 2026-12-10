@@ -25,7 +25,7 @@ use x509_parser::{
 
 use crate::{
     certificate::{
-        Fingerprint, InvalidSerialNumber, SerialNumber, Validity,
+        Fingerprint, InvalidSerialNumber, KeyUsage, SerialNumber, Validity,
         id::{CertId, InvalidCertId, InvalidIssuerCertId, IssuerCertId},
     },
     keys::PublicKey,
@@ -87,6 +87,11 @@ pub enum InvalidDer {
     /// our system.
     #[error("issuer cert ID missing or invalid length in certificate: {0}")]
     IssuerCertId(#[from] InvalidIssuerCertId),
+
+    /// The [`KeyUsage`] extension is invalid, or appears more than once in the
+    /// X509 certificate.
+    #[error("invalid key usage in certificate: {0}")]
+    KeyUsage(X509Error),
 }
 
 /// An X509 [`Certificate`].
@@ -123,6 +128,10 @@ pub struct Certificate {
 
     /// True if the certificate contains a `basicConstraint` of `CA:TRUE`.
     is_ca: bool,
+
+    /// The [`KeyUsage`] extension, if present.
+    #[valuable(skip)]
+    key_usage: Option<KeyUsage>,
 }
 
 impl Certificate {
@@ -159,6 +168,7 @@ impl Certificate {
         let cert_id = CertId::try_from(&cert)?;
         let issuer_cert_id = IssuerCertId::try_from(&cert)?;
         let is_ca = cert.is_ca();
+        let key_usage = KeyUsage::from_cert(&cert).map_err(InvalidDer::KeyUsage)?;
 
         // Extract the raw public key DER bytes.
         let public_key_der = Bytes::from(cert.public_key().subject_public_key.data.to_vec());
@@ -172,6 +182,7 @@ impl Certificate {
             cert_id,
             issuer_cert_id,
             is_ca,
+            key_usage,
         })
     }
 
@@ -247,6 +258,12 @@ impl Certificate {
     /// certificate.
     pub fn is_ca(&self) -> bool {
         self.is_ca
+    }
+
+    /// Return the [`KeyUsage`] of this certificate, or [`None`] if the
+    /// certificate has no Key Usage extension.
+    pub fn key_usage(&self) -> Option<&KeyUsage> {
+        self.key_usage.as_ref()
     }
 }
 
@@ -327,6 +344,20 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
         Certificate::from_pem(pem.as_bytes()).expect("valid PEM")
     }
 
+    #[test]
+    fn test_key_usage_fixture() {
+        let ku = *cert_fixture().key_usage().expect("fixture has key usage");
+
+        assert!(ku.digital_signature());
+        assert!(!ku.non_repudiation());
+        assert!(!ku.key_encipherment());
+        assert!(!ku.data_encipherment());
+        assert!(!ku.key_agreement());
+        assert!(!ku.key_cert_sign());
+        assert!(!ku.crl_sign());
+        assert!(!ku.encipher_only());
+        assert!(!ku.decipher_only());
+    }
     #[test]
     fn test_fixture() {
         let pem = format!(

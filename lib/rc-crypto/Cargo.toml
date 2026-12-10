@@ -49,7 +49,7 @@ proptest = "1.11"
 static_assertions = "1.1.0"
 # Path-only (no version) so cargo strips it on publish, avoiding a publish
 # cycle: rc-x509-test-helpers depends on rc-crypto.
-rc-x509-test-helpers = { path = "../rc-x509-test-helpers" }
+rc-x509-test-helpers = { path = "../rc-x509-test-helpers", features = ["test-issuer"] }
 
 [features]
 default = ["fips"]
