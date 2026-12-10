@@ -226,7 +226,7 @@ fn to_unix_time(t: ASN1Time) -> UnixTime {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use assert_matches::assert_matches;
@@ -255,32 +255,37 @@ pub(super) mod tests {
     }
 
     /// Generate a valid CRL issuer - either the root, or an intermediate.
-    fn arbitrary_issuer() -> impl Strategy<Value = Arc<Identity>> {
+    fn arbitrary_issuer(ca: &'static TestCA) -> impl Strategy<Value = Arc<Identity>> {
         prop_oneof![
-            Just(()).prop_map(|_| Arc::clone(CA.root())),
-            Just(()).prop_map(|_| {
-                Arc::new(CertBuilder::new_intermediate("Intermediate", CA.root()).build())
+            Just(()).prop_map(move |_| Arc::clone(ca.root())),
+            Just(()).prop_map(move |_| {
+                Arc::new(CertBuilder::new_intermediate("Intermediate", ca.root()).build())
             }),
         ]
     }
 
-    /// Generate an intermediate CA built by `f`.
-    fn issuer_from(f: fn() -> Identity) -> impl Strategy<Value = Arc<Identity>> {
-        Just(()).prop_map(move |_| Arc::new(f()))
+    /// Generate an issuer built by `f`, using `ca`.
+    fn issuer_from(
+        ca: &'static TestCA,
+        f: fn(&TestCA) -> Identity,
+    ) -> impl Strategy<Value = Arc<Identity>> {
+        Just(()).prop_map(move |_| Arc::new(f(ca)))
     }
 
     /// CRL defects that MUST be rejected by [`AcceptedCrl::try_accept()`].
-    pub(crate) fn arbitrary_invalid_crl() -> impl Strategy<Value = DefectiveCrl<CrlRejectReason>> {
+    pub(crate) fn arbitrary_invalid_crl(
+        ca: &'static TestCA,
+    ) -> impl Strategy<Value = DefectiveCrl<CrlRejectReason>> {
         prop_oneof![
             DefectiveCrl::rejected(
                 "Expired",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 ExpiredCrl,
                 |got| assert_matches!(got, CrlRejectReason::Expired { .. })
             ),
             DefectiveCrl::rejected(
                 "FutureValid",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 FutureValidCrl,
                 |got| assert_matches!(got, CrlRejectReason::NotYetValid { .. })
             ),
@@ -292,25 +297,25 @@ pub(super) mod tests {
             ),
             DefectiveCrl::rejected(
                 "MismatchedIssuerName",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 MismatchedIssuerNameCrl,
                 |got| assert_matches!(got, CrlRejectReason::IssuerNameMismatch)
             ),
             DefectiveCrl::rejected(
                 "ForgedSignature",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 ForgedSignatureCrl,
                 |got| assert_matches!(got, CrlRejectReason::SignatureInvalid)
             ),
             DefectiveCrl::rejected(
                 "ModifiedSignature",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 ModifiedSignatureCrl,
                 |got| assert_matches!(got, CrlRejectReason::SignatureInvalid)
             ),
             DefectiveCrl::rejected(
                 "PaddedSignature",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 PaddedSignatureCrl,
                 // The padding bit is the last bit of the (random) signature:
                 // if it is non-zero, the DER is invalid and rejected by the
@@ -324,19 +329,19 @@ pub(super) mod tests {
             ),
             DefectiveCrl::rejected(
                 "TrailingData",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 TrailingDataCrl,
                 |got| assert_matches!(got, CrlRejectReason::TrailingData)
             ),
             DefectiveCrl::rejected(
                 "Truncated",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 TruncatedCrl,
                 |got| assert_matches!(got, CrlRejectReason::Malformed(_))
             ),
             DefectiveCrl::rejected(
                 "MismatchedSignatureAlgorithm",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 MismatchedSignatureAlgorithmCrl,
                 |got| assert_matches!(
                     got,
@@ -345,14 +350,14 @@ pub(super) mod tests {
             ),
             DefectiveCrl::rejected(
                 "UnsupportedSignatureAlgorithm",
-                arbitrary_issuer(),
+                arbitrary_issuer(ca),
                 UnsupportedSignatureAlgorithmCrl,
                 |got| assert_matches!(got, CrlRejectReason::UnsupportedSignatureAlgorithm)
             ),
             DefectiveCrl::rejected(
                 "IssuerNotCrlSigner",
-                issuer_from(|| {
-                    let mut builder = CertBuilder::new_intermediate("Intermediate", CA.root());
+                issuer_from(ca, |ca| {
+                    let mut builder = CertBuilder::new_intermediate("Intermediate", ca.root());
                     builder.set_key_usages(vec![KeyUsagePurpose::KeyCertSign]);
                     builder.build()
                 }),
@@ -361,8 +366,8 @@ pub(super) mod tests {
             ),
             DefectiveCrl::rejected(
                 "IssuerWithoutKeyUsage",
-                issuer_from(|| {
-                    let mut builder = CertBuilder::new_intermediate("Intermediate", CA.root());
+                issuer_from(ca, |ca| {
+                    let mut builder = CertBuilder::new_intermediate("Intermediate", ca.root());
                     builder.set_key_usages(vec![]);
                     builder.build()
                 }),
@@ -371,7 +376,7 @@ pub(super) mod tests {
             ),
             DefectiveCrl::rejected(
                 "LeafIssuer",
-                issuer_from(|| CertBuilder::new_leaf("Leaf", CA.root())
+                issuer_from(ca, |ca| CertBuilder::new_leaf("Leaf", ca.root())
                     .san("leaf.itsallbroken.com")
                     .build()),
                 ValidCrl,
@@ -384,12 +389,14 @@ pub(super) mod tests {
     ///
     /// The chain to the CRL issuer is not verified when accepting a CRL. These
     /// cases are caught during signature verification.
-    fn arbitrary_deferred_invalid_crl() -> impl Strategy<Value = DefectiveCrl<CrlRejectReason>> {
+    pub(crate) fn arbitrary_deferred_invalid_crl(
+        ca: &'static TestCA,
+    ) -> impl Strategy<Value = DefectiveCrl<CrlRejectReason>> {
         prop_oneof![
             DefectiveCrl::accepted(
                 "IssuerExpired",
-                issuer_from(|| {
-                    let mut builder = CertBuilder::new_intermediate("Intermediate", CA.root());
+                issuer_from(ca, |ca| {
+                    let mut builder = CertBuilder::new_intermediate("Intermediate", ca.root());
                     builder.set_not_after(date_time_ymd(2020, 1, 1));
                     builder.build()
                 }),
@@ -397,8 +404,8 @@ pub(super) mod tests {
             ),
             DefectiveCrl::accepted(
                 "IssuerNotYetValid",
-                issuer_from(|| {
-                    let mut builder = CertBuilder::new_intermediate("Intermediate", CA.root());
+                issuer_from(ca, |ca| {
+                    let mut builder = CertBuilder::new_intermediate("Intermediate", ca.root());
                     builder.set_not_before(date_time_ymd(2100, 1, 1));
                     builder.build()
                 }),
@@ -406,9 +413,9 @@ pub(super) mod tests {
             ),
             DefectiveCrl::accepted(
                 "IssuerNotCa",
-                issuer_from(|| {
+                issuer_from(ca, |ca| {
                     let mut builder =
-                        CertBuilder::new_leaf("Leaf", CA.root()).san("leaf.itsallbroken.com");
+                        CertBuilder::new_leaf("Leaf", ca.root()).san("leaf.itsallbroken.com");
                     builder.set_key_usages(vec![
                         KeyUsagePurpose::DigitalSignature,
                         KeyUsagePurpose::CrlSign,
@@ -419,17 +426,17 @@ pub(super) mod tests {
             ),
             DefectiveCrl::accepted(
                 "IssuerUntrustedRoot",
-                issuer_from(|| CertBuilder::new_root("Untrusted CA").build()),
+                issuer_from(ca, |_| CertBuilder::new_root("Untrusted CA").build()),
                 ValidCrl,
             ),
             DefectiveCrl::accepted(
                 "IssuerForgedSignature",
-                issuer_from(|| {
+                issuer_from(ca, |ca| {
                     // An evil root with the same cert ID as the trusted root,
                     // issuing an intermediate that claims to chain to the
                     // trusted root.
                     let mut builder = CertBuilder::new_root("Evil CA");
-                    builder.set_cert_id(Vec::<u8>::from(CA.root().cert().cert_id().clone()));
+                    builder.set_cert_id(Vec::<u8>::from(ca.root().cert().cert_id().clone()));
                     let evil_root = builder.build();
                     CertBuilder::new_intermediate("Intermediate", &evil_root).build()
                 }),
@@ -437,8 +444,8 @@ pub(super) mod tests {
             ),
             DefectiveCrl::accepted(
                 "IssuerUnsupportedCriticalExtension",
-                issuer_from(|| {
-                    let mut builder = CertBuilder::new_intermediate("Intermediate", CA.root());
+                issuer_from(ca, |ca| {
+                    let mut builder = CertBuilder::new_intermediate("Intermediate", ca.root());
                     builder.add_custom_extension(unknown_critical_extension());
                     builder.build()
                 }),
@@ -450,7 +457,7 @@ pub(super) mod tests {
     proptest! {
         /// A valid CRL is accepted, retaining the CRL fields.
         #[test]
-        fn prop_accept(issuer in arbitrary_issuer()) {
+        fn prop_accept(issuer in arbitrary_issuer(&CA)) {
             let crl = CrlBuilder::new(&issuer).build_with(&ValidCrl);
 
             let got = try_accept(&issuer, &crl).expect("valid CRL");
@@ -474,14 +481,14 @@ pub(super) mod tests {
         /// A CRL with a defect is rejected with the error specific to the
         /// defect.
         #[test]
-        fn prop_reject_invalid(input in arbitrary_invalid_crl()) {
+        fn prop_reject_invalid(input in arbitrary_invalid_crl(&CA)) {
             input.assert_outcome(try_accept(input.issuer(), input.crl()));
         }
 
         /// A CRL with a defect that is deferred to signature verification is
         /// accepted.
         #[test]
-        fn prop_accept_deferred_invalid(input in arbitrary_deferred_invalid_crl()) {
+        fn prop_accept_deferred_invalid(input in arbitrary_deferred_invalid_crl(&CA)) {
             input.assert_outcome(try_accept(input.issuer(), input.crl()));
         }
     }

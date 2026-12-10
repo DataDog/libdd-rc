@@ -14,6 +14,7 @@
 
 use std::{
     collections::HashMap,
+    iter,
     sync::{Arc, PoisonError, RwLock},
 };
 
@@ -27,7 +28,7 @@ use tracing::{debug, info};
 use crate::{
     AsLogValue,
     cert::UntrustedCert,
-    chain::build_unverified_chain_for,
+    chain::{UntrustedChain, build_unverified_chain_for},
     crl::{AcceptedCrl, CrlAcceptError, CrlRejectReason, CrlState, UntrustedCrl},
     trust_store::{CertCache, RootSet},
 };
@@ -159,6 +160,18 @@ impl RevocationStore {
             .unwrap_or_else(PoisonError::into_inner)
             .get(&issuer_cert_id.as_dangerous_comparable().into_owned())
             .map(Arc::clone)
+    }
+
+    /// Return the CRLs issued by the root and intermediates in `chain`,
+    /// identified by their cert IDs.
+    pub(crate) fn crls_for_chain(&self, chain: &UntrustedChain<'_>) -> Vec<Arc<AcceptedCrl>> {
+        let crls = self.crls.read().unwrap_or_else(PoisonError::into_inner);
+
+        iter::once(chain.root().cert_id())
+            .chain(chain.as_slice().iter().map(|v| v.cert_id()))
+            .filter_map(|id| crls.get(&id.as_dangerous_comparable().into_owned()))
+            .map(Arc::clone)
+            .collect()
     }
 
     /// Return a [`CrlState`] summary of every CRL currently held.
@@ -347,7 +360,7 @@ mod tests {
         /// This reuses the generators in the AcceptedCrl tests, as the store
         /// applies no additional validation - just storage!
         #[test]
-        fn prop_reject_invalid(input in arbitrary_invalid_crl()) {
+        fn prop_reject_invalid(input in arbitrary_invalid_crl(&CA)) {
             let valid = CertBuilder::new_intermediate("Valid Intermediate", CA.root()).build();
 
             let fixture = Fixture::new();
