@@ -13,20 +13,29 @@
 // limitations under the License.
 
 use rc_crypto::{Signature, Signer, certificate::Certificate, keys::PrivateKey};
+use rcgen::DistinguishedName;
 
 /// An [`Identity`] is a [`Certificate`] and the signing key for it.
 #[derive(Debug)]
 pub struct Identity {
     cert: Certificate,
     issuer: rcgen::CertifiedIssuer<'static, PrivateKey>,
+
+    /// The subject DN `cert` was issued with.
+    subject: DistinguishedName,
 }
 
 impl Identity {
     pub(crate) fn new(
         cert: Certificate,
         issuer: rcgen::CertifiedIssuer<'static, PrivateKey>,
+        subject: DistinguishedName,
     ) -> Self {
-        Self { cert, issuer }
+        Self {
+            cert,
+            issuer,
+            subject,
+        }
     }
 
     pub fn key(&self) -> &PrivateKey {
@@ -43,5 +52,10 @@ impl Identity {
 
     pub(crate) fn issuer(&self) -> &rcgen::CertifiedIssuer<'static, PrivateKey> {
         &self.issuer
+    }
+
+    /// The subject DN of [`Self::cert()`].
+    pub(crate) fn subject(&self) -> &DistinguishedName {
+        &self.subject
     }
 }
