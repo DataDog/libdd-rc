@@ -19,10 +19,12 @@ mod certificate;
 pub mod csr;
 mod fingerprint;
 pub mod id;
+mod key_usage;
 mod serial_number;
 mod validity;
 
 pub use certificate::*;
 pub use fingerprint::*;
+pub use key_usage::*;
 pub use serial_number::*;
 pub use validity::*;
