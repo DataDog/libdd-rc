@@ -14,6 +14,8 @@
 
 //! Codec for outgoing [`ClientToServer`] messages.
 
+use std::sync::Arc;
+
 use rc_crypto::certificate::id::CertId;
 use rc_x509_proto::{
     encode,
@@ -72,7 +74,7 @@ pub enum ClientToServer {
             test,
             proptest(strategy = "crate::tests::arbitrary_cert_fuse_filter()")
         )]
-        cert_cache_filter: Option<CertFuseFilter>,
+        cert_cache_filter: Option<Arc<CertFuseFilter>>,
     },
 
     /// An async response to a [`ServerToClient::Dispatch`] request.
@@ -152,7 +154,8 @@ impl From<ClientToServer> for Bytes {
                     // TODO: report integration metadata.
                     integration_metadata: Default::default(),
                 }),
-                cert_cache_filter: cert_cache_filter.map(v1::CertFuseFilter::from),
+                cert_cache_filter: cert_cache_filter
+                    .map(|v| v1::CertFuseFilter::from(Arc::unwrap_or_clone(v))),
             }),
 
             ClientToServer::Pong => Message::Pong(v1::Pong::default()),
@@ -242,8 +245,8 @@ mod tests {
                     && a_metadata == b_metadata
                     // CertFuseFilter has no PartialEq impl, compare the wire
                     // representations.
-                    && a_filter.clone().map(v1::CertFuseFilter::from)
-                        == b_filter.clone().map(v1::CertFuseFilter::from)
+                    && a_filter.as_deref().cloned().map(v1::CertFuseFilter::from)
+                        == b_filter.as_deref().cloned().map(v1::CertFuseFilter::from)
             }
             (
                 ClientToServer::DispatchResponse {
