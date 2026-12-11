@@ -20,7 +20,8 @@ use x509_parser::{
     error::{PEMError, X509Error},
     nom::Parser,
     pem::Pem,
-    prelude::X509CertificateParser,
+    prelude::{FromDer, X509CertificateParser},
+    x509::X509Name,
 };
 
 use crate::{
@@ -132,6 +133,10 @@ pub struct Certificate {
     /// The [`KeyUsage`] extension, if present.
     #[valuable(skip)]
     key_usage: Option<KeyUsage>,
+
+    /// The DER encoded subject distinguished name (a sub-slice of `der`).
+    #[valuable(skip)]
+    subject_name_der: Bytes,
 }
 
 impl Certificate {
@@ -169,6 +174,7 @@ impl Certificate {
         let issuer_cert_id = IssuerCertId::try_from(&cert)?;
         let is_ca = cert.is_ca();
         let key_usage = KeyUsage::from_cert(&cert).map_err(InvalidDer::KeyUsage)?;
+        let subject_name_der = der.slice_ref(cert.subject().as_raw());
 
         // Extract the raw public key DER bytes.
         let public_key_der = Bytes::from(cert.public_key().subject_public_key.data.to_vec());
@@ -183,6 +189,7 @@ impl Certificate {
             issuer_cert_id,
             is_ca,
             key_usage,
+            subject_name_der,
         })
     }
 
@@ -237,6 +244,14 @@ impl Certificate {
         &self.issuer_cert_id
     }
 
+    /// Return the DER encoded subject distinguished name.
+    ///
+    /// Unlike [`Self::subject()`], this is the raw (unrendered) name, suitable
+    /// for exact comparison against other DER encoded names.
+    pub fn subject_name_der(&self) -> &[u8] {
+        &self.subject_name_der
+    }
+
     /// Return the subject distinguished name as a [RFC 4514] string.
     ///
     /// # Expensive
@@ -246,11 +261,9 @@ impl Certificate {
     ///
     /// [RFC 4514]: https://datatracker.ietf.org/doc/html/rfc4514
     pub fn subject(&self) -> String {
-        let (_, cert) = X509CertificateParser::new()
-            .with_deep_parse_extensions(false)
-            .parse(&self.der)
+        let (_, name) = X509Name::from_der(&self.subject_name_der)
             .expect("valid DER: already parsed at construction");
-        cert.subject().to_string()
+        name.to_string()
     }
 
     /// Returns `true` if this certificate is a CA certificate (root /
@@ -342,6 +355,16 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
         );
 
         Certificate::from_pem(pem.as_bytes()).expect("valid PEM")
+    }
+
+    #[test]
+    fn test_subject_name_der() {
+        let cert = cert_fixture();
+
+        let (_, parsed) = X509CertificateParser::new()
+            .parse(cert.as_der_slice())
+            .unwrap();
+        assert_eq!(cert.subject_name_der(), parsed.subject().as_raw());
     }
 
     #[test]
