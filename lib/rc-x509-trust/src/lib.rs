@@ -17,6 +17,7 @@
 
 pub mod cert;
 pub mod chain;
+pub mod crl;
 mod endpoint_hostname;
 pub mod trust_store;
 

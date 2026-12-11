@@ -19,7 +19,7 @@ use rc_x509_proto::{
     decode,
     protocol::v1::{self, server_to_client::Message},
 };
-use rc_x509_trust::cert::UntrustedCertBytes;
+use rc_x509_trust::{cert::UntrustedCertBytes, crl::UntrustedCrl};
 use thiserror::Error;
 use tokio_util::bytes::Bytes;
 
@@ -77,24 +77,6 @@ pub struct DetachedSignature {
     /// The signature bytes covering the dispatched payload.
     #[cfg_attr(feature = "fuzzing", arbitrary(with = crate::fuzzing::arbitrary_bytes))]
     pub signature: Bytes,
-}
-
-/// A single CRL pushed by the server, as received on the wire.
-///
-/// This is untrusted input - the application is responsible for verifying
-/// `crl_der` is signed by the certificate identified by `issuer_cert_id` (and
-/// that the issuer is trusted) before use.
-#[derive(Debug, PartialEq)]
-#[cfg_attr(feature = "fuzzing", derive(arbitrary::Arbitrary))]
-pub struct UntrustedCrl {
-    /// The Subject Key Identifier (SKI) of the certificate that issued
-    /// `crl_der`.
-    #[cfg_attr(feature = "fuzzing", arbitrary(with = crate::fuzzing::arbitrary_bytes))]
-    pub issuer_cert_id: Bytes,
-
-    /// The DER-encoded CRL.
-    #[cfg_attr(feature = "fuzzing", arbitrary(with = crate::fuzzing::arbitrary_bytes))]
-    pub crl_der: Bytes,
 }
 
 /// All possible messages originating from the RC delivery backend, to an RC

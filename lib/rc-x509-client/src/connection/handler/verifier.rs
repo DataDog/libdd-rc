@@ -116,7 +116,7 @@ where
     where
         U: Iterator<Item = UntrustedCert>,
     {
-        TrustStore::add(self, certs);
+        TrustStore::add_certs(self, certs);
     }
 
     fn cert_cache_filter(&self) -> Option<CertFuseFilter> {

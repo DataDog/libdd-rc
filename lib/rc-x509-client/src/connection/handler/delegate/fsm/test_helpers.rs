@@ -21,14 +21,12 @@ use rc_crypto::{
     certificate::id::CertId,
     connection_id::{ConnectionId, IdNonce, UntrustedConnectionId},
 };
-use rc_x509_trust::cert::UntrustedCertBytes;
+use rc_x509_trust::{cert::UntrustedCertBytes, crl::UntrustedCrl};
 use tokio_util::bytes::Bytes;
 
 use crate::{
     Payload,
-    codec::{
-        ClientToServer, DetachedSignature, ServerToClient, UntrustedCrl, tests::SAMPLE_CERT_DER,
-    },
+    codec::{ClientToServer, DetachedSignature, ServerToClient, tests::SAMPLE_CERT_DER},
     connection::{
         ReconnectionData,
         handler::{AttestationVerifier, ServerMessageDelegate as _, delegate::MessageDelegate},
