@@ -32,7 +32,7 @@ impl TestCertTemplate for SelfSignedTemplate {
         // This has to be duplicated because it differs from every other
         // template in that there is no parent to sign with.
 
-        tbs.serial_number = Some(serial_number());
+        tbs.serial_number = Some(serial_number(params.serial_number));
         tbs.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
         tbs.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         tbs.use_authority_key_identifier_extension = true;
