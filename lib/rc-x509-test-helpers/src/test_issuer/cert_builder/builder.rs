@@ -89,12 +89,13 @@ impl Params {
 
         tbs.custom_extensions.extend(self.custom_extensions);
 
+        let subject = tbs.distinguished_name.clone();
         let issuer =
             CertifiedIssuer::signed_by(tbs, self.key, parent.issuer()).expect("signed cert");
 
         let cert = Certificate::from_der(issuer.der().to_vec()).expect("valid DER");
 
-        Identity::new(cert, issuer)
+        Identity::new(cert, issuer, subject)
     }
 }
 
