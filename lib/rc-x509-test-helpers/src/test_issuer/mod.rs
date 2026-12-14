@@ -24,10 +24,12 @@
 mod ca;
 mod cert_builder;
 mod chain_builder;
+mod crl_issuer;
 mod identity;
 
 #[allow(unused_imports)]
 pub use ca::*;
 pub use cert_builder::*;
 pub use chain_builder::*;
+pub use crl_issuer::*;
 pub use identity::*;

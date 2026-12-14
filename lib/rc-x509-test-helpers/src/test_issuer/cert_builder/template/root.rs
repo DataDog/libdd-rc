@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use rc_crypto::certificate::Certificate;
-use rcgen::IsCa;
+use rcgen::{IsCa, KeyUsagePurpose};
 
 use crate::test_issuer::{
     CertBuilder, Identity,
@@ -32,8 +32,9 @@ impl TestCertTemplate for SelfSignedTemplate {
         // This has to be duplicated because it differs from every other
         // template in that there is no parent to sign with.
 
-        tbs.serial_number = Some(serial_number());
+        tbs.serial_number = Some(serial_number(params.serial_number));
         tbs.is_ca = IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        tbs.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
         tbs.use_authority_key_identifier_extension = true;
         tbs.key_identifier_method = rcgen::KeyIdMethod::PreSpecified(
             params.cert_id.unwrap_or_else(|| generate_ski(&params.key)),
@@ -44,7 +45,7 @@ impl TestCertTemplate for SelfSignedTemplate {
         let cert =
             Certificate::from_pem(issuer.pem().as_bytes()).expect("valid cert for test issuer");
 
-        Identity::new(cert, issuer)
+        Identity::new(cert, issuer, tbs.distinguished_name)
     }
 }
 

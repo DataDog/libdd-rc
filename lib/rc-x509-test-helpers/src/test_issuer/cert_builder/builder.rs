@@ -37,6 +37,9 @@ pub struct Params {
     /// Override for the SKI field value.
     pub(crate) cert_id: Option<Vec<u8>>,
 
+    /// Override the certificate serial number.
+    pub(crate) serial_number: Option<Vec<u8>>,
+
     /// Override the `notBefore` validity bound.
     pub(crate) not_before: Option<OffsetDateTime>,
 
@@ -62,7 +65,7 @@ impl Params {
         // NOTE: config duplicated for root template.
         //
 
-        tbs.serial_number = Some(serial_number());
+        tbs.serial_number = Some(serial_number(self.serial_number));
         tbs.use_authority_key_identifier_extension = true;
         tbs.key_identifier_method = rcgen::KeyIdMethod::PreSpecified(
             self.cert_id.unwrap_or_else(|| generate_ski(&self.key)),
@@ -89,12 +92,13 @@ impl Params {
 
         tbs.custom_extensions.extend(self.custom_extensions);
 
+        let subject = tbs.distinguished_name.clone();
         let issuer =
             CertifiedIssuer::signed_by(tbs, self.key, parent.issuer()).expect("signed cert");
 
         let cert = Certificate::from_der(issuer.der().to_vec()).expect("valid DER");
 
-        Identity::new(cert, issuer)
+        Identity::new(cert, issuer, subject)
     }
 }
 
@@ -117,6 +121,7 @@ where
                 cn: cn.into(),
                 key: PrivateKey::new(),
                 cert_id: None,
+                serial_number: None,
                 not_before: None,
                 not_after: None,
                 extended_key_usages: None,
@@ -136,6 +141,15 @@ where
     /// Override the cert ID / SKI value specified in the final certificate.
     pub fn set_cert_id(&mut self, id: impl Into<Vec<u8>>) {
         self.params.cert_id = Some(id.into());
+    }
+
+    /// Override the serial number of the final certificate.
+    ///
+    /// Certificates share a fixed serial number by default, so this must be
+    /// set to distinguish certificates by serial (e.g. to revoke one of
+    /// several sibling certificates in a CRL).
+    pub fn set_serial_number(&mut self, serial: impl Into<Vec<u8>>) {
+        self.params.serial_number = Some(serial.into());
     }
 
     /// Set the `notBefore` validity bound.
@@ -171,10 +185,11 @@ where
     }
 }
 
-/// Always returns the same serial number, proving the test under code does not
-/// distinguish certificates by their serial numbers.
-pub(crate) fn serial_number() -> rcgen::SerialNumber {
-    rcgen::SerialNumber::from_slice(&[42])
+/// Returns `serial` if specified, or otherwise always returns the same serial
+/// number, proving the test under code does not distinguish certificates by
+/// their serial numbers.
+pub(crate) fn serial_number(serial: Option<Vec<u8>>) -> rcgen::SerialNumber {
+    rcgen::SerialNumber::from(serial.unwrap_or_else(|| vec![42]))
 }
 
 // This crate treats AKI and SKI as opaque values, not as trusted derivates of
@@ -187,4 +202,31 @@ pub(crate) fn generate_ski(key: &PrivateKey) -> Vec<u8> {
     ski.reverse();
     ski.push(42);
     ski
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_serial_number_override() {
+        let root = CertBuilder::new_root("root").build();
+
+        let default = CertBuilder::new_leaf("default", &root)
+            .san("default.example")
+            .build();
+
+        let mut b = CertBuilder::new_leaf("custom", &root).san("custom.example");
+        b.set_serial_number([1, 2, 3]);
+        let custom = b.build();
+
+        let mut b = CertBuilder::new_root("custom-root");
+        b.set_serial_number([4, 5, 6]);
+        let custom_root = b.build();
+
+        assert_eq!(root.cert().serial_number().as_bytes(), [42]);
+        assert_eq!(default.cert().serial_number().as_bytes(), [42]);
+        assert_eq!(custom.cert().serial_number().as_bytes(), [1, 2, 3]);
+        assert_eq!(custom_root.cert().serial_number().as_bytes(), [4, 5, 6]);
+    }
 }

@@ -1715,6 +1715,7 @@ dependencies = [
 name = "rc-x509-test-helpers"
 version = "0.2.0"
 dependencies = [
+ "jiff",
  "proptest",
  "rc-crypto",
  "rc-x509-roots",
