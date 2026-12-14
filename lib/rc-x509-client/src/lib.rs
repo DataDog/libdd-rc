@@ -74,14 +74,15 @@ mod tests {
 
     /// Generate an optional [`CertFuseFilter`] containing an arbitrary set of
     /// distinct [`CertId`].
-    pub(crate) fn arbitrary_cert_fuse_filter() -> impl Strategy<Value = Option<CertFuseFilter>> {
+    pub(crate) fn arbitrary_cert_fuse_filter()
+    -> impl Strategy<Value = Option<std::sync::Arc<CertFuseFilter>>> {
         prop::option::of(
             prop::collection::hash_set(any::<u128>(), 0..50).prop_map(|ids| {
                 let ids = ids
                     .into_iter()
                     .map(|v| CertId::try_from(v.to_be_bytes().as_slice()).unwrap())
                     .collect::<Vec<_>>();
-                CertFuseFilter::new(&ids).expect("filter construction")
+                std::sync::Arc::new(CertFuseFilter::new(&ids).expect("filter construction"))
             }),
         )
     }

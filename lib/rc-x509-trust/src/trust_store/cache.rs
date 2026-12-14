@@ -15,7 +15,13 @@
 //! An in-memory cache used to hold [`Certificate`] instances for trust
 //! operations.
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use mini_moka::sync::Cache;
 use rc_crypto::certificate::id::{CertId, DangerousComparableId};
@@ -31,6 +37,33 @@ const PURGE_AFTER: Duration = Duration::from_hours(24);
 #[derive(Debug)]
 pub struct MemoryCertCache {
     certs: Cache<DangerousComparableId<'static, CertId>, Arc<UntrustedCert>>,
+
+    /// A counter incremented after every mutation of `certs` (insert or
+    /// remove).
+    generation: AtomicU64,
+
+    /// The most recently constructed [`CertFuseFilter`] (see
+    /// [`CertCache::fingerprint()`]).
+    filter: Mutex<Option<CachedFilter>>,
+}
+
+/// A [`CertFuseFilter`], and the state of the [`MemoryCertCache`] it was
+/// constructed from.
+#[derive(Debug)]
+struct CachedFilter {
+    /// The [`MemoryCertCache::generation`] value read before constructing the
+    /// filter.
+    generation: u64,
+
+    /// The cache entry count read before constructing the filter.
+    ///
+    /// This captures evictions / expiry of entries not performed by an
+    /// explicit mutation of the cache (and therefore not reflected in the
+    /// generation counter).
+    entry_count: u64,
+
+    /// The filter (or construction failure).
+    filter: Option<Arc<CertFuseFilter>>,
 }
 
 impl MemoryCertCache {
@@ -62,6 +95,8 @@ impl MemoryCertCache {
                     weight_estimator(cert.as_der_slice().len())
                 })
                 .build(),
+            generation: AtomicU64::new(0),
+            filter: Mutex::new(None),
         }
     }
 }
@@ -77,6 +112,12 @@ impl CertCache for MemoryCertCache {
         // SKI (the value used as cert IDs) in order to evict other
         // certificates.
         self.certs.insert(cert_id, cert_copy);
+
+        // Invalidate any cached filter.
+        //
+        // This MUST happen after the cache mutation is visible (see
+        // fingerprint()).
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
     fn get<'a>(&self, cert_id: &CertId) -> Option<Arc<UntrustedCert>> {
@@ -99,15 +140,59 @@ impl CertCache for MemoryCertCache {
     fn remove<'a>(&self, cert_id: &CertId) {
         self.certs
             .invalidate(&cert_id.as_dangerous_comparable().into_owned());
+
+        // Invalidate any cached filter.
+        //
+        // This MUST happen after the cache mutation is visible (see
+        // fingerprint()).
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
-    fn fingerprint(&self) -> Option<CertFuseFilter> {
+    /// Construct a [`CertFuseFilter`] of the cache content, reusing the
+    /// previously constructed filter if the cache has not changed since.
+    ///
+    /// # Staleness
+    ///
+    /// Changes to the cache via [`CertCache::insert()`] and
+    /// [`CertCache::remove()`] (including any capacity driven evictions that
+    /// occur during an insert) always cause a new filter to be constructed.
+    ///
+    /// Entries removed by idle expiry are detected by a change in the
+    /// (eventually consistent) cache entry count, so a reused filter may
+    /// briefly continue to report an expired entry as present. A stale filter
+    /// never reports a present entry as absent.
+    fn fingerprint(&self) -> Option<Arc<CertFuseFilter>> {
+        // Read the generation BEFORE reading the cache content, so that any
+        // concurrent mutation not observed when constructing the filter below
+        // causes the next call to construct a new filter.
+        let generation = self.generation.load(Ordering::Acquire);
+        let entry_count = self.certs.entry_count();
+
+        // Holding the lock prevents concurrent callers constructing duplicate
+        // filters.
+        let mut cached = self.filter.lock().unwrap_or_else(PoisonError::into_inner);
+
+        if let Some(v) = &*cached
+            && v.generation == generation
+            && v.entry_count == entry_count
+        {
+            return v.filter.as_ref().map(Arc::clone);
+        }
+
         let certs = self
             .certs
             .iter()
             .map(|v| Arc::clone(v.value()))
             .collect::<Vec<_>>();
-        CertFuseFilter::new(certs.iter().map(|v| v.cert_id()))
+        let filter = CertFuseFilter::new(certs.iter().map(|v| v.cert_id())).map(Arc::new);
+
+        *cached = Some(CachedFilter {
+            generation,
+            entry_count,
+            filter: filter.as_ref().map(Arc::clone),
+        });
+
+        filter
     }
 }
 
@@ -369,6 +454,91 @@ mod tests {
         let filter = cache.fingerprint().expect("filter construction");
         for cert in CERT_POOL.iter() {
             assert!(filter.contains(cert.cert().cert_id()));
+        }
+    }
+
+    /// A remove invalidates the cached filter.
+    #[test]
+    fn test_fingerprint_remove_invalidates() {
+        let cache = MemoryCertCache::new(5 * 1024 * 1024); // Big enough for all
+        for cert in CERT_POOL.iter() {
+            cache.insert(UntrustedCert::from(cert.cert().clone()));
+        }
+        cache.certs.sync(); // Settle the (eventually consistent) entry count.
+
+        let before = cache.fingerprint().expect("filter construction");
+
+        cache.remove(CERT_POOL[0].cert().cert_id());
+
+        let filter = cache.fingerprint().expect("filter construction");
+        assert!(!Arc::ptr_eq(&before, &filter));
+        for cert in &CERT_POOL[1..] {
+            assert!(filter.contains(cert.cert().cert_id()));
+        }
+    }
+
+    /// An operation against a [`MemoryCertCache`] in [`prop_fingerprint_reuse`].
+    #[derive(Debug, Clone)]
+    enum FilterOp {
+        /// Insert the certificate of this identity.
+        Insert(Arc<Identity>),
+
+        /// Obtain a filter via [`CertCache::fingerprint()`].
+        Fingerprint,
+    }
+
+    proptest! {
+        /// The same filter instance is returned by repeated calls to
+        /// [`CertCache::fingerprint()`] until an entry is inserted, after which
+        /// a new filter (containing the inserted entry) is returned.
+        #[test]
+        fn prop_fingerprint_reuse(
+            ops in prop::collection::vec(
+                prop_oneof![
+                    prop::sample::select(CERT_POOL.as_slice()).prop_map(FilterOp::Insert),
+                    Just(FilterOp::Fingerprint),
+                ],
+                1..50,
+            ),
+        ) {
+            let cache = MemoryCertCache::new(5 * 1024 * 1024); // Big enough for all
+
+            // The last returned filter, and whether an insert has happened
+            // since.
+            let mut last: Option<Arc<CertFuseFilter>> = None;
+            let mut inserted = false;
+
+            // All the certs inserted so far.
+            let mut cached = Vec::new();
+
+            for op in ops {
+                match op {
+                    FilterOp::Insert(identity) => {
+                        cache.insert(UntrustedCert::from(identity.cert().clone()));
+                        cached.push(Arc::clone(&identity));
+
+                        // Settle the (eventually consistent) entry count, so
+                        // only the insert causes a new filter to be
+                        // constructed.
+                        cache.certs.sync();
+                        inserted = true;
+                    }
+                    FilterOp::Fingerprint => {
+                        let got = cache.fingerprint().expect("filter construction");
+
+                        if let Some(last) = &last {
+                            assert_eq!(Arc::ptr_eq(last, &got), !inserted);
+                        }
+
+                        for identity in &cached {
+                            assert!(got.contains(identity.cert().cert_id()));
+                        }
+
+                        last = Some(got);
+                        inserted = false;
+                    }
+                }
+            }
         }
     }
 

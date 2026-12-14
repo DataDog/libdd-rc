@@ -51,5 +51,5 @@ pub trait CertCache: Send + Sync + std::fmt::Debug + 'static {
     /// Returns [`None`] if the filter cannot be constructed.
     ///
     /// [`Certificate`]: rc_crypto::certificate::Certificate
-    fn fingerprint(&self) -> Option<CertFuseFilter>;
+    fn fingerprint(&self) -> Option<Arc<CertFuseFilter>>;
 }
