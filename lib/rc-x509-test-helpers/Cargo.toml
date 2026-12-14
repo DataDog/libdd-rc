@@ -24,6 +24,7 @@ repository = "https://github.com/DataDog/libdd-rc"
 valuable = { version = "0.1", features = ["derive"] }
 
 # Dependencies of the optional "test-issuer" feature.
+jiff = { version = "1.0.0", optional = true }
 proptest = { version = "1.11.0", optional = true }
 rc-crypto = { workspace = true, optional = true }
 rc-x509-roots = { workspace = true, optional = true }
@@ -35,6 +36,7 @@ time = { version = "0.3", optional = true }
 # dev-depends on this crate, so a default here would be unified into rc-crypto's
 # own test build and collide with an explicitly requested backend.
 test-issuer = [
+	"dep:jiff",
 	"dep:proptest",
 	"dep:rc-crypto",
 	"dep:rc-x509-roots",
