@@ -153,8 +153,10 @@ const (
 //   - The client MUST be able to verify the CRL is signed by the issuer.
 //   - The issuer certificate MUST have the cRLSign key usage bit set.
 //   - The "thisUpdate" field of the CRL MUST be less than or equal to the
-//     current client timestamp, and if present, the "nextUpdate" field MUST be
-//     greater than the current local timestamp.
+//     current client timestamp.
+//   - The "nextUpdate" field of the CRL MUST be present (as required for
+//     conforming CRL issuers by RFC 5280 § 5.1.2.5), and MUST be greater than
+//     the current client timestamp.
 //   - Newer CRLs can only replace an existing CRL for the same issuer ID, iff:
 //   - The new "thisUpdate" field is strictly greater than the existing CRL
 //     field value (monotonic updates).
