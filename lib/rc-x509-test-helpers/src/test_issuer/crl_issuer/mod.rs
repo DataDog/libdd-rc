@@ -13,7 +13,11 @@
 // limitations under the License.
 
 mod builder;
+mod defective;
+pub(crate) mod mutator;
 mod test_crl;
 
 pub use builder::*;
+pub use defective::*;
+pub use mutator::*;
 pub use test_crl::*;
