@@ -55,8 +55,44 @@ fn rerun_if_head_changed(start: &Path) {
     );
 }
 
+/// Returns the commit hash recorded in the `.cargo_vcs_info.json` that
+/// `cargo package` writes into a packaged crate (as published on crates.io),
+/// in the form `{"git": {"sha1": "<hash>", ...}, "path_in_vcs": "..."}`.
+///
+/// Returns `None` if the file doesn't exist or holds no valid hash.
+fn vcs_info_hash(path: &Path) -> Option<String> {
+    let contents = std::fs::read_to_string(path).ok()?;
+    let (_, rest) = contents.split_once("\"sha1\"")?;
+    let rest = rest.trim_start().strip_prefix(':')?.trim_start();
+    let (hash, _) = rest.strip_prefix('"')?.split_once('"')?;
+
+    let valid = hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+    if !valid {
+        println!(
+            "cargo:warning=ignoring invalid commit hash in {}",
+            path.display()
+        );
+        return None;
+    }
+    Some(hash.to_owned())
+}
+
 fn main() {
-    rerun_if_head_changed(&PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+
+    // A packaged crate records the commit it was packaged from. Prefer it, as
+    // `git` would otherwise describe whichever repository (if any) the crate
+    // is built in.
+    let vcs_info = manifest_dir.join(".cargo_vcs_info.json");
+    if vcs_info.is_file() {
+        println!("cargo:rerun-if-changed={}", vcs_info.display());
+        if let Some(hash) = vcs_info_hash(&vcs_info) {
+            println!("cargo:rustc-env=BUILD_GIT_COMMIT_HASH={hash}");
+            return;
+        }
+    }
+
+    rerun_if_head_changed(&manifest_dir);
 
     let git_call = Command::new("git").args(["rev-parse", "HEAD"]).output();
 
