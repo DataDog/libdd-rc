@@ -37,6 +37,21 @@ impl InvalidSerialNumber {
     }
 }
 
+/// Returns `true` if `content` (the content octets of an ASN.1 INTEGER) uses
+/// the fewest octets, as DER requires ([X.690 § 8.3.2]).
+///
+/// A first octet of `0x00` is only valid before an octet with the top bit
+/// set, and `0xff` only before an octet with the top bit clear.
+///
+/// [X.690 § 8.3.2]: https://www.itu.int/rec/T-REC-X.690
+pub(super) fn is_minimal_der_integer(content: &[u8]) -> bool {
+    match content {
+        [0x00, next, ..] => next & 0x80 != 0,
+        [0xff, next, ..] => next & 0x80 == 0,
+        _ => true,
+    }
+}
+
 /// A [`Certificate`] serial number, potentially non-unique, set by the
 /// certificate issuer.
 ///
@@ -175,6 +190,30 @@ mod tests {
         assert_eq!(sn.to_string(), hex_str);
         assert_eq!(sn.as_hex_str(), hex_str);
         assert_eq!(sn.as_bytes(), &raw);
+    }
+
+    #[test]
+    fn test_is_minimal_der_integer() {
+        for minimal in [
+            &[0x00][..],
+            &[0x01],
+            &[0x7f],
+            &[0x00, 0x80],
+            &[0xff],
+            &[0xff, 0x7f],
+            &[0x01, 0x00],
+        ] {
+            assert!(is_minimal_der_integer(minimal), "{minimal:02x?}");
+        }
+        for padded in [
+            &[0x00, 0x01][..],
+            &[0x00, 0x7f],
+            &[0x00, 0x00],
+            &[0xff, 0x80],
+            &[0xff, 0xff],
+        ] {
+            assert!(!is_minimal_der_integer(padded), "{padded:02x?}");
+        }
     }
 
     #[test]

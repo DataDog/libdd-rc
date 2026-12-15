@@ -28,6 +28,7 @@ use crate::{
     certificate::{
         Fingerprint, InvalidSerialNumber, KeyUsage, SerialNumber, Validity,
         id::{CertId, InvalidCertId, InvalidIssuerCertId, IssuerCertId},
+        serial_number::is_minimal_der_integer,
     },
     keys::PublicKey,
 };
@@ -68,6 +69,11 @@ pub enum InvalidDer {
     /// The [`SerialNumber`] in a [`Certificate`] is an invalid length.
     #[error("invalid serial number in certificate: {0}")]
     SerialNumber(#[from] InvalidSerialNumber),
+
+    /// The [`SerialNumber`] in a [`Certificate`] is not a DER INTEGER: it has
+    /// a redundant leading `0x00` or `0xff` octet.
+    #[error("serial number in certificate is not minimally encoded")]
+    SerialNumberEncoding,
 
     /// [`Validity`] in a [`Certificate`] is invalid.
     #[error("invalid timestamp in certificate validity: {0}")]
@@ -165,6 +171,11 @@ impl Certificate {
         if !rem.is_empty() {
             // The provided PEM has trailing data after parsing the certificate.
             return Err(InvalidDer::ExcessDER);
+        }
+
+        // x509-parser accepts a non-minimal INTEGER here, which DER forbids.
+        if !is_minimal_der_integer(cert.raw_serial()) {
+            return Err(InvalidDer::SerialNumberEncoding);
         }
 
         let fingerprint = Fingerprint::from(&cert);
@@ -442,6 +453,52 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
 
         let err = Certificate::from_der(cert.der().to_vec()).expect_err("must reject serial");
         assert_matches::assert_matches!(err, InvalidDer::SerialNumber(e) if e.got_len() == VALID_SERIAL_LENGTHS.end() + 1);
+    }
+
+    /// An untrusted certificate whose serial number has a redundant leading
+    /// octet (not DER) must be rejected.
+    #[test]
+    fn test_non_minimal_serial_number() {
+        let key = rcgen::KeyPair::generate().expect("generate key");
+        let mut params = rcgen::CertificateParams::default();
+        params.serial_number = Some(rcgen::SerialNumber::from_slice(&[0x7f, 0x01]));
+        // An SKI and an AKI, so that the serial is the only defect.
+        let mut ski = vec![0x04, 0x14];
+        ski.extend([0x42; 20]);
+        let mut aki = vec![0x30, 0x16, 0x80, 0x14];
+        aki.extend([0x41; 20]);
+        params.custom_extensions = vec![
+            rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 14], ski),
+            rcgen::CustomExtension::from_oid_content(&[2, 5, 29, 35], aki),
+        ];
+        let der = params
+            .self_signed(&key)
+            .expect("generate cert")
+            .der()
+            .to_vec();
+
+        for (patch, want) in [
+            ([0x7f, 0x01], true),
+            ([0x00, 0x01], false),
+            ([0xff, 0x80], false),
+        ] {
+            // Rewrite the serial content in place; the signature is not checked
+            // when parsing.
+            let mut der = der.clone();
+            let at = der
+                .windows(4)
+                .position(|w| w == [0x02, 0x02, 0x7f, 0x01])
+                .expect("serial in DER");
+            der[at + 2..at + 4].copy_from_slice(&patch);
+
+            match Certificate::from_der(der) {
+                Ok(_) => assert!(want, "accepted serial {patch:02x?}"),
+                Err(e) => {
+                    assert!(!want, "rejected serial {patch:02x?}: {e}");
+                    assert_matches::assert_matches!(e, InvalidDer::SerialNumberEncoding);
+                }
+            }
+        }
     }
 
     #[test]
