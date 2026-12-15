@@ -2,11 +2,11 @@ package libddrcffi
 
 // These directives name the libraries to link, not where to find them: the
 // build supplies library locations and any runtime search path through
-// CGO_LDFLAGS (see the Makefile). The include path only exists in a libdd-rc
-// checkout; other builds supply it through CGO_CFLAGS.
+// CGO_LDFLAGS (see the Makefile). The header ships in this package, generated
+// by `cargo run -p rc-x509-ffi-header`.
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../../../include
+#cgo CFLAGS: -I${SRCDIR}
 #cgo LDFLAGS: -lrc_x509_ffi
 #cgo darwin LDFLAGS: -liconv -framework CoreFoundation -framework Security -lm
 #cgo linux LDFLAGS: -lpthread -ldl -lm

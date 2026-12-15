@@ -8,6 +8,21 @@ is responsible for creating a connection to the RC backend, informing the client
 library of connection lifecycle events (e.g. disconnects) while brokering data
 received from and sent to the RC backend through this FFI interface.
 
+### C Header
+
+The C header for this interface, [`include/libdd_rc.h`], is generated from this
+crate by cbindgen and ships with it. A copy also ships in the Go module at
+`ffi-hosts/go/internal/libddrcffi/libdd_rc.h`. After changing the interface,
+regenerate both from the repository root and commit the result:
+
+```sh
+cargo run -p rc-x509-ffi-header
+```
+
+CI verifies that the committed headers match the interface.
+
+[`include/libdd_rc.h`]: include/libdd_rc.h
+
 ### FFI Isolation
 
 This FFI crate is isolated from the rest of the client library; it is designed

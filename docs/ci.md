@@ -38,6 +38,7 @@ The following crates are published to [crates.io] via the
 - `rc-x509-test-helpers`
 - `rc-x509-trust`
 - `rc-x509-client`
+- `rc-x509-ffi`
 
 ### How to publish
 
