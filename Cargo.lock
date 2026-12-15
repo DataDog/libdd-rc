@@ -1590,6 +1590,7 @@ dependencies = [
  "rc-x509-roots",
  "rc-x509-test-helpers",
  "rc-x509-trust",
+ "rustls-pki-types",
  "static_assertions",
  "thiserror",
  "tokio",

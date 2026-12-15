@@ -18,10 +18,11 @@ use std::sync::Arc;
 
 use rc_crypto::certificate::id::CertId;
 use rc_x509_proto::{
-    encode,
+    Timestamp, encode,
     protocol::v1::{self, DispatchResponse, client_to_server::Message},
 };
 use rc_x509_proto_helpers::CertFuseFilter;
+use rc_x509_trust::crl::CrlState;
 use tokio_util::bytes::Bytes;
 
 use crate::{
@@ -116,6 +117,16 @@ pub enum ClientToServer {
         /// sent as the full set, replacing those previously reported.
         metadata: HostMetadata,
     },
+
+    /// The full set of CRLs held by the client, sent as positive confirmation
+    /// after applying a [`ServerToClient::CrlPush`].
+    ///
+    /// [`ServerToClient::CrlPush`]: super::ServerToClient::CrlPush
+    RevocationState {
+        /// A summary of every CRL held by the client.
+        #[cfg_attr(test, proptest(strategy = "crate::tests::arbitrary_crl_states()"))]
+        crls: Vec<CrlState>,
+    },
 }
 
 /// Serialise this [`ClientToServer`] as a protobuf payload.
@@ -184,6 +195,23 @@ impl From<ClientToServer> for Bytes {
                     host_tags: metadata.tags().iter().cloned().collect(),
                     // TODO: report integration metadata.
                     integration_metadata: Default::default(),
+                })
+            }
+
+            ClientToServer::RevocationState { crls } => {
+                Message::RevocationState(v1::ClientRevocationState {
+                    crl: crls
+                        .into_iter()
+                        .map(|v| v1::client_revocation_state::Entry {
+                            issuer_cert_id: Vec::from(v.issuer_cert_id().clone()).into(),
+                            der_hash_sha256: Bytes::copy_from_slice(v.der_sha256().as_bytes()),
+                            this_update: Some(Timestamp {
+                                seconds: i64::try_from(v.this_update().as_secs())
+                                    .unwrap_or(i64::MAX),
+                                nanos: 0,
+                            }),
+                        })
+                        .collect(),
                 })
             }
         };
@@ -281,12 +309,25 @@ mod tests {
                 },
             ) => a_metadata == b_metadata,
             (
+                ClientToServer::RevocationState { crls: a_crls },
+                ClientToServer::RevocationState { crls: b_crls },
+            ) => {
+                a_crls.len() == b_crls.len()
+                    && a_crls.iter().zip(b_crls).all(|(a, b)| {
+                        a.issuer_cert_id().as_dangerous_comparable()
+                            == b.issuer_cert_id().as_dangerous_comparable()
+                            && a.der_sha256() == b.der_sha256()
+                            && a.this_update() == b.this_update()
+                    })
+            }
+            (
                 ClientToServer::Pong
                 | ClientToServer::ClientHello { .. }
                 | ClientToServer::DispatchResponse { .. }
                 | ClientToServer::ProtocolError { .. }
                 | ClientToServer::ChainFetch { .. }
-                | ClientToServer::MetadataUpdate { .. },
+                | ClientToServer::MetadataUpdate { .. }
+                | ClientToServer::RevocationState { .. },
                 _,
             ) => false,
         }
