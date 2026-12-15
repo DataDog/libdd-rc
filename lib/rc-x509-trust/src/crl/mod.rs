@@ -14,6 +14,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+mod accepted_crl;
+mod error;
 mod untrusted;
 
+pub use error::*;
 pub use untrusted::*;
