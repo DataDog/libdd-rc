@@ -14,7 +14,7 @@
 
 [package]
 name = "rc-x509-roots"
-version = "3.0.0"
+version = "2.0.1"
 edition.workspace = true
 license = "Apache-2.0"
 description = "Root certificates the RC X509 platform"
