@@ -89,10 +89,17 @@ pub enum InvalidDer {
     #[error("issuer cert ID missing or invalid length in certificate: {0}")]
     IssuerCertId(#[from] InvalidIssuerCertId),
 
-    /// The [`KeyUsage`] extension is invalid, or appears more than once in the
-    /// X509 certificate.
+    /// The [`KeyUsage`] extension is invalid.
     #[error("invalid key usage in certificate: {0}")]
     KeyUsage(X509Error),
+
+    /// An extension appears more than once in the X509 certificate, which
+    /// [RFC 5280 § 4.2] forbids.
+    ///
+    /// [RFC 5280 § 4.2]:
+    ///     https://datatracker.ietf.org/doc/html/rfc5280#section-4.2
+    #[error("duplicate extension in certificate: {0}")]
+    DuplicateExtension(X509Error),
 }
 
 /// An X509 [`Certificate`].
@@ -166,6 +173,12 @@ impl Certificate {
             // The provided PEM has trailing data after parsing the certificate.
             return Err(InvalidDer::ExcessDER);
         }
+
+        // The extension accessors below take the first matching extension, so
+        // a repeated extension (such as a second SKI) would otherwise be
+        // silently ignored.
+        cert.extensions_map()
+            .map_err(InvalidDer::DuplicateExtension)?;
 
         let fingerprint = Fingerprint::from(&cert);
         let serial_number = SerialNumber::try_from(&cert)?;
@@ -442,6 +455,41 @@ YxZ1HPGBZ43mYEaEdMR47YlQlNwwK+43yTDBRgd7\
 
         let err = Certificate::from_der(cert.der().to_vec()).expect_err("must reject serial");
         assert_matches::assert_matches!(err, InvalidDer::SerialNumber(e) if e.got_len() == VALID_SERIAL_LENGTHS.end() + 1);
+    }
+
+    /// A certificate with a second SKI extension must be rejected, rather than
+    /// using the first SKI as its cert ID.
+    #[test]
+    fn test_duplicate_extension() {
+        let key = rcgen::KeyPair::generate().expect("generate key");
+        let mut params = rcgen::CertificateParams::default();
+        // An AKI, so that the duplicate SKI is the only defect.
+        let mut aki = vec![0x30, 0x16, 0x80, 0x14];
+        aki.extend([0x41; 20]);
+        params
+            .custom_extensions
+            .push(rcgen::CustomExtension::from_oid_content(
+                &[2, 5, 29, 35],
+                aki,
+            ));
+        for value in [0x42, 0x43] {
+            let mut ski = vec![0x04, 0x14];
+            ski.extend([value; 20]);
+            params
+                .custom_extensions
+                .push(rcgen::CustomExtension::from_oid_content(
+                    &[2, 5, 29, 14],
+                    ski,
+                ));
+        }
+        let cert = params.self_signed(&key).expect("generate cert");
+
+        let err =
+            Certificate::from_der(cert.der().to_vec()).expect_err("must reject duplicate SKI");
+        assert_matches::assert_matches!(
+            err,
+            InvalidDer::DuplicateExtension(X509Error::DuplicateExtensions)
+        );
     }
 
     #[test]
