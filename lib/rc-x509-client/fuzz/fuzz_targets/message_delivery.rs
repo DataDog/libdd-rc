@@ -213,4 +213,12 @@ impl AttestationVerifier for FuzzVerifier {
         // There are no CRLs.
         Vec::new()
     }
+
+    fn add_crls<U>(&self, _crls: U) -> Result<(), rc_x509_trust::crl::CrlAcceptError>
+    where
+        U: Iterator<Item = rc_x509_trust::crl::UntrustedCrl>,
+    {
+        // All CRLs are accepted (and discarded).
+        Ok(())
+    }
 }

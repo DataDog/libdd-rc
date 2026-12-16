@@ -123,7 +123,10 @@ mod tests {
     use futures::FutureExt;
     use proptest::prelude::*;
     use rc_crypto::connection_id::{ConnectionId, IdNonce, UntrustedConnectionId};
-    use rc_x509_trust::{cert::UntrustedCertBytes, crl::CrlState};
+    use rc_x509_trust::{
+        cert::UntrustedCertBytes,
+        crl::{CrlState, UntrustedCrl},
+    };
     use tokio_util::bytes::Bytes;
 
     use crate::{
@@ -136,8 +139,8 @@ mod tests {
             ReconnectionData,
             handler::delegate::fsm::test_helpers::{
                 any_server_to_client, arbitrary_connection_id, arbitrary_invalid_dispatch_request,
-                arbitrary_valid_dispatch_request, do_handshake, filter_allowed_after_handshake,
-                filter_allowed_at_any_time, has_reply,
+                arbitrary_untrusted_crls, arbitrary_valid_dispatch_request, do_handshake,
+                filter_allowed_after_handshake, filter_allowed_at_any_time, has_reply,
             },
             mock_verifier::MockVerifier,
         },
@@ -412,6 +415,28 @@ mod tests {
                 .block_on(prop_crl_state_in_hello_body(crls));
         }
 
+        /// A CRL push delivered before, during, or after the handshake is
+        /// passed to the verifier, and confirmed by replying with the
+        /// verifier's CRL state.
+        #[test]
+        fn prop_crl_push(
+            pre_handshake in arbitrary_untrusted_crls(),
+            during_handshake in arbitrary_untrusted_crls(),
+            post_handshake in arbitrary_untrusted_crls(),
+            crl_state in arbitrary_crl_states(),
+        ) {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(prop_crl_push_body(
+                    pre_handshake,
+                    during_handshake,
+                    post_handshake,
+                    crl_state,
+                ));
+        }
+
         /// Assert that a message that causes a deserialisation error causes the
         /// client to report a protocol error and refuse subsequent messages,
         /// even once the handshake has completed.
@@ -557,6 +582,98 @@ mod tests {
             Some(ClientToServer::ClientHello { crls, .. }) => crls
         );
         assert_eq!(got, crls);
+    }
+
+    async fn prop_crl_push_body(
+        pre_handshake: Vec<UntrustedCrl>,
+        during_handshake: Vec<UntrustedCrl>,
+        post_handshake: Vec<UntrustedCrl>,
+        crl_state: Vec<CrlState>,
+    ) {
+        let (dispatch_publish, _dispatch_stream, _dispatch_responder) =
+            new_dispatcher_interconnect();
+        let verifier = Arc::new(MockVerifier::default().with_crl_state(crl_state.clone()));
+        let mut d = MessageDelegate::new(
+            CancellationToken::default(),
+            Arc::new(InstanceState::default()),
+            dispatch_publish,
+            AppInfo::new("bananas", "1.0.0"),
+            mock_endpoint_hostname(),
+            Arc::clone(&verifier),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+        );
+
+        let (mut client, mut server) = new_io_pair();
+
+        // Before the handshake begins:
+        d = d
+            .process(
+                Ok(ServerToClient::CrlPush(pre_handshake.clone())),
+                &mut client,
+            )
+            .await;
+        assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::RevocationState { crls }) => {
+                assert_eq!(crls, crl_state);
+            }
+        );
+        assert_matches!(d.state(), State::PreHandshake(..));
+
+        // During the handshake:
+        d = d.send_hello(&mut client).await;
+        let client_nonce = assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::ClientHello { client_nonce, .. }) => client_nonce
+        );
+        d = d
+            .process(
+                Ok(ServerToClient::CrlPush(during_handshake.clone())),
+                &mut client,
+            )
+            .await;
+        assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::RevocationState { crls }) => {
+                assert_eq!(crls, crl_state);
+            }
+        );
+        assert_matches!(d.state(), State::Handshaking(..));
+
+        // After the handshake completes:
+        let server_nonce = IdNonce::default();
+        let connection_id = ConnectionId::new(&client_nonce, server_nonce.as_bytes());
+        d = d
+            .process(
+                Ok(ServerToClient::ClientHelloAck {
+                    connection_id: UntrustedConnectionId::new(
+                        Bytes::copy_from_slice(server_nonce.as_bytes()),
+                        Bytes::copy_from_slice(connection_id.as_bytes()),
+                    ),
+                }),
+                &mut client,
+            )
+            .await;
+        assert_matches!(d.state(), State::Active(..));
+        d = d
+            .process(
+                Ok(ServerToClient::CrlPush(post_handshake.clone())),
+                &mut client,
+            )
+            .await;
+        assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::RevocationState { crls }) => {
+                assert_eq!(crls, crl_state);
+            }
+        );
+        assert_matches!(d.state(), State::Active(..));
+
+        // Every push reached the verifier, in order.
+        assert_eq!(
+            verifier.crl_pushes(),
+            [pre_handshake, during_handshake, post_handshake]
+        );
     }
 
     async fn prop_deserialisation_error_rejects_messages_body(msg: ServerToClient) {
