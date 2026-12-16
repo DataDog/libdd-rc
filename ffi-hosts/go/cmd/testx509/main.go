@@ -17,6 +17,10 @@ func main() {
 
 	apiKey := os.Getenv("DD_API_KEY")
 	if apiKey == "" {
+		log.Println("")
+		log.Println("    [TIP] try prefixing your command with:")
+		log.Println("          dd-auth --domain ddstaging.datadoghq.com -- $CMD")
+		log.Println("")
 		log.Fatal("DD_API_KEY environment variable must be set")
 	}
 
