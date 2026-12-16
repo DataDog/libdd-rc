@@ -78,7 +78,12 @@ fn vcs_info_hash(path: &Path) -> Option<String> {
 }
 
 fn main() {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    // Read at run time rather than with env!(), which would embed the absolute
+    // path in the build script binary; hermetic builds (e.g. Bazel's rules_rs)
+    // reject that.
+    let manifest_dir = PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
+    );
 
     // A packaged crate records the commit it was packaged from. Prefer it, as
     // `git` would otherwise describe whichever repository (if any) the crate
