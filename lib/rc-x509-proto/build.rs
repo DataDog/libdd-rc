@@ -76,6 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `google.protobuf.Timestamp` is mapped to `prost_types::Timestamp`, which
     // doesn't implement `Arbitrary`, so it needs a manual strategy too.
     for v in [
+        "rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse.delivered_at",
         "rc.x509.magic_tunnel.remote_config.v1.PingResponse.now",
         "rc.x509.protocol.v1.ClientRevocationState.Entry.this_update",
     ] {
@@ -96,10 +97,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.field_attribute(v, proptest_generator("crate::arbitrary_any_map()"));
     }
 
-    // `token` is a bearer credential, so the derived `Debug` is replaced with a
-    // manual impl in `lib.rs` that redacts it.
+    // `token` is a bearer credential and `DeliveredSecret.payload` carries
+    // secret material, so their derived `Debug` impls are replaced with manual
+    // redacting impls in `lib.rs`.
     config.skip_debug([
         "rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse",
+        "rc.x509.magic_tunnel.remote_config.rc_secrets.v1.DeliveredSecret",
     ]);
 
     config.type_attribute(

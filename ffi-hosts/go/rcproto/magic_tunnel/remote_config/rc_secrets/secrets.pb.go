@@ -304,6 +304,119 @@ func (x *PrepareSecretDeliveryResponse) GetKeyValidity() *durationpb.Duration {
 	return nil
 }
 
+// Envelope carrying secrets injected by rc-secrets at field 1 of every
+// secret-delivering Magic Tunnel request.
+type SecretsEnvelope struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Matches `PrepareSecretDeliveryRequest.encryption_context_id` (unused for
+	// plaintext POC).
+	EncryptionContextId string `protobuf:"bytes,1,opt,name=encryption_context_id,json=encryptionContextId,proto3" json:"encryption_context_id,omitempty"`
+	// The secrets delivered in this request.
+	Secrets       []*DeliveredSecret `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SecretsEnvelope) Reset() {
+	*x = SecretsEnvelope{}
+	mi := &file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SecretsEnvelope) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SecretsEnvelope) ProtoMessage() {}
+
+func (x *SecretsEnvelope) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SecretsEnvelope.ProtoReflect.Descriptor instead.
+func (*SecretsEnvelope) Descriptor() ([]byte, []int) {
+	return file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SecretsEnvelope) GetEncryptionContextId() string {
+	if x != nil {
+		return x.EncryptionContextId
+	}
+	return ""
+}
+
+func (x *SecretsEnvelope) GetSecrets() []*DeliveredSecret {
+	if x != nil {
+		return x.Secrets
+	}
+	return nil
+}
+
+// A single secret delivered inside a `SecretsEnvelope`.
+type DeliveredSecret struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Identifier of the secret.
+	SecretId string `protobuf:"bytes,1,opt,name=secret_id,json=secretId,proto3" json:"secret_id,omitempty"`
+	// Secret payload (plaintext for the POC; ciphertext once encryption lands).
+	// MUST NOT be logged; redacted from Rust `Debug` output in `rc-x509-proto`.
+	Payload       []byte `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeliveredSecret) Reset() {
+	*x = DeliveredSecret{}
+	mi := &file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeliveredSecret) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeliveredSecret) ProtoMessage() {}
+
+func (x *DeliveredSecret) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeliveredSecret.ProtoReflect.Descriptor instead.
+func (*DeliveredSecret) Descriptor() ([]byte, []int) {
+	return file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DeliveredSecret) GetSecretId() string {
+	if x != nil {
+		return x.SecretId
+	}
+	return ""
+}
+
+func (x *DeliveredSecret) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
 var File_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto protoreflect.FileDescriptor
 
 const file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDesc = "" +
@@ -319,7 +432,13 @@ const file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDes
 	"\n" +
 	"public_key\x18\x03 \x01(\fR\tpublicKey\x12T\n" +
 	"\bkey_type\x18\x04 \x01(\x0e29.rc.x509.magic_tunnel.remote_config.rc_secrets.v1.KeyTypeR\akeyType\x12<\n" +
-	"\fkey_validity\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\vkeyValidity*\xe1\x01\n" +
+	"\fkey_validity\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\vkeyValidity\"\xa2\x01\n" +
+	"\x0fSecretsEnvelope\x122\n" +
+	"\x15encryption_context_id\x18\x01 \x01(\tR\x13encryptionContextId\x12[\n" +
+	"\asecrets\x18\x02 \x03(\v2A.rc.x509.magic_tunnel.remote_config.rc_secrets.v1.DeliveredSecretR\asecrets\"H\n" +
+	"\x0fDeliveredSecret\x12\x1b\n" +
+	"\tsecret_id\x18\x01 \x01(\tR\bsecretId\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\fR\apayload*\xe1\x01\n" +
 	"\x1bPrepareSecretDeliveryStatus\x12.\n" +
 	"*PREPARE_SECRET_DELIVERY_STATUS_UNSPECIFIED\x10\x00\x12%\n" +
 	"!PREPARE_SECRET_DELIVERY_STATUS_OK\x10\x01\x122\n" +
@@ -345,25 +464,28 @@ func file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDesc
 }
 
 var file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_goTypes = []any{
 	(PrepareSecretDeliveryStatus)(0),      // 0: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryStatus
 	(KeyType)(0),                          // 1: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.KeyType
 	(*PrepareSecretDeliveryRequest)(nil),  // 2: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryRequest
 	(*PrepareSecretDeliveryResponse)(nil), // 3: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse
-	(*durationpb.Duration)(nil),           // 4: google.protobuf.Duration
+	(*SecretsEnvelope)(nil),               // 4: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsEnvelope
+	(*DeliveredSecret)(nil),               // 5: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.DeliveredSecret
+	(*durationpb.Duration)(nil),           // 6: google.protobuf.Duration
 }
 var file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_depIdxs = []int32{
 	0, // 0: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse.status:type_name -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryStatus
 	1, // 1: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse.key_type:type_name -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.KeyType
-	4, // 2: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse.key_validity:type_name -> google.protobuf.Duration
-	2, // 3: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsService.PrepareSecretDelivery:input_type -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryRequest
-	3, // 4: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsService.PrepareSecretDelivery:output_type -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6, // 2: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse.key_validity:type_name -> google.protobuf.Duration
+	5, // 3: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsEnvelope.secrets:type_name -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.DeliveredSecret
+	2, // 4: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsService.PrepareSecretDelivery:input_type -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryRequest
+	3, // 5: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsService.PrepareSecretDelivery:output_type -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.PrepareSecretDeliveryResponse
+	5, // [5:6] is the sub-list for method output_type
+	4, // [4:5] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_init() }
@@ -377,7 +499,7 @@ func file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_init() 
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDesc), len(file_rc_x509_magic_tunnel_remote_config_rc_secrets_v1_secrets_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

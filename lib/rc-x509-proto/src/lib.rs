@@ -159,6 +159,15 @@ impl core::fmt::Debug
     }
 }
 
+impl core::fmt::Debug for magic_tunnel::remote_config::rc_secrets::v1::DeliveredSecret {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("DeliveredSecret")
+            .field("secret_id", &self.secret_id)
+            .field("payload", &"<redacted>")
+            .finish()
+    }
+}
+
 /// A value generator for [`Bytes`] fields on protobuf types (to satisfy the
 /// [`proptest::arbitrary::Arbitrary`] trait derived on all protobuf types).
 #[cfg(any(test, feature = "arbitrary"))]
@@ -253,6 +262,51 @@ mod tests {
         assert!(!got.contains("super-secret-token"), "{got}");
         assert!(got.contains("<redacted>"), "{got}");
         assert_eq!(resp.token, "super-secret-token");
+    }
+
+    #[test]
+    fn test_delivered_secret_debug_redacts_payload() {
+        let delivered = magic_tunnel::remote_config::rc_secrets::v1::DeliveredSecret {
+            secret_id: "db-password".to_string(),
+            payload: b"super-secret-value".to_vec(),
+        };
+
+        let got = format!("{delivered:?}");
+        assert!(got.contains("db-password"), "{got}");
+        assert!(!got.contains("super-secret-value"), "{got}");
+        assert!(!got.contains("115, 117, 112"), "{got}"); // raw byte debug of "sup"
+        assert!(got.contains("<redacted>"), "{got}");
+    }
+
+    #[test]
+    fn test_deliver_secrets_request_reserved_fields() {
+        use magic_tunnel::remote_config::rc_secrets::v1::{DeliveredSecret, SecretsEnvelope};
+        use magic_tunnel::remote_config::v1::DeliverSecretsRequest;
+
+        #[derive(prost::Message)]
+        struct ReservedHeader {
+            #[prost(message, optional, tag = "1")]
+            secrets: Option<SecretsEnvelope>,
+            #[prost(string, tag = "2")]
+            connection_id: String,
+        }
+
+        let envelope = SecretsEnvelope {
+            encryption_context_id: "ctx-1".to_string(),
+            secrets: vec![DeliveredSecret {
+                secret_id: "s1".to_string(),
+                payload: b"val".to_vec(),
+            }],
+        };
+        let req = DeliverSecretsRequest {
+            secrets: Some(envelope.clone()),
+            connection_id: "conn-123".to_string(),
+            reason: "e2e".to_string(),
+        };
+
+        let header: ReservedHeader = decode(encode(&req)).expect("must decode reserved fields");
+        assert_eq!(header.secrets, Some(envelope));
+        assert_eq!(header.connection_id, "conn-123");
     }
 
     /// A struct that contains all primitive protobuf types.
