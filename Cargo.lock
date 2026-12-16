@@ -1619,10 +1619,9 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-ffi"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "assert_matches",
- "cbindgen",
  "futures",
  "proptest",
  "proptest-derive",
@@ -1647,6 +1646,13 @@ dependencies = [
  "tokio",
  "tokio-util",
  "twox-hash",
+]
+
+[[package]]
+name = "rc-x509-ffi-header"
+version = "0.0.0"
+dependencies = [
+ "cbindgen",
 ]
 
 [[package]]
