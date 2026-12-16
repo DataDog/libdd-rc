@@ -19,13 +19,14 @@ use std::{
 
 use rc_crypto::certificate::id::CertId;
 use rc_x509_proto_helpers::CertFuseFilter;
-use rc_x509_trust::trust_store::VerificationError;
+use rc_x509_trust::{crl::CrlState, trust_store::VerificationError};
 
 use crate::{Payload, ProdSealed, connection::AttestationVerifier};
 
 #[derive(Debug, Default)]
 struct Inner {
     verify_ret: VecDeque<Result<(), VerificationError>>,
+    crl_state: Vec<CrlState>,
 }
 
 #[derive(Debug, Default)]
@@ -37,6 +38,11 @@ impl MockVerifier {
         v: impl IntoIterator<Item = Result<(), VerificationError>>,
     ) -> Self {
         self.0.lock().unwrap().verify_ret = v.into_iter().collect();
+        self
+    }
+
+    pub(crate) fn with_crl_state(self, v: impl IntoIterator<Item = CrlState>) -> Self {
+        self.0.lock().unwrap().crl_state = v.into_iter().collect();
         self
     }
 }
@@ -67,6 +73,10 @@ impl AttestationVerifier for MockVerifier {
     fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         // There is no certificate cache.
         None
+    }
+
+    fn crl_state(&self) -> Vec<CrlState> {
+        self.0.lock().unwrap().crl_state.clone()
     }
 }
 

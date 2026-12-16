@@ -15,7 +15,11 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use rc_crypto::{Signature, certificate::id::CertId};
+use rc_crypto::{
+    Signature,
+    certificate::id::CertId,
+    hash::{HashAlgo, Sha256, Sha256Hash},
+};
 use rustls_pki_types::UnixTime;
 use webpki::{BorrowedCertRevocationList, CertRevocationList};
 use x509_parser::{
@@ -23,7 +27,10 @@ use x509_parser::{
     x509::AlgorithmIdentifier,
 };
 
-use crate::{cert::UntrustedCert, crl::CrlRejectReason};
+use crate::{
+    cert::UntrustedCert,
+    crl::{CrlRejectReason, CrlState},
+};
 
 /// A CRL that has been verified to have been issued by the (untrusted) CRL
 /// issuer certificate, and valid at the time it was delivered.
@@ -36,6 +43,9 @@ pub(crate) struct AcceptedCrl {
 
     /// The DER encoded CRL.
     der: Bytes,
+
+    /// The SHA256 hash of `der`.
+    der_sha256: Sha256Hash,
 
     /// The CRL `thisUpdate` value.
     this_update: UnixTime,
@@ -124,6 +134,7 @@ impl AcceptedCrl {
 
         Ok(Self {
             issuer_cert_id: issuer.cert_id().clone(),
+            der_sha256: Sha256::hash(&der),
             der,
             this_update,
             next_update,
@@ -141,6 +152,11 @@ impl AcceptedCrl {
         &self.der
     }
 
+    /// The SHA256 hash of the DER encoded CRL.
+    pub(crate) fn der_sha256(&self) -> &Sha256Hash {
+        &self.der_sha256
+    }
+
     /// The CRL `thisUpdate` value.
     pub(crate) fn this_update(&self) -> UnixTime {
         self.this_update
@@ -154,6 +170,15 @@ impl AcceptedCrl {
     /// The parsed CRL, for revocation checking during chain verification.
     pub(crate) fn crl(&self) -> &CertRevocationList<'static> {
         &self.crl
+    }
+
+    /// A [`CrlState`] summarising this CRL.
+    pub(crate) fn state(&self) -> CrlState {
+        CrlState::new(
+            self.issuer_cert_id.clone(),
+            self.der_sha256.clone(),
+            self.this_update,
+        )
     }
 }
 
@@ -410,6 +435,7 @@ pub(super) mod tests {
                 issuer.cert().cert_id().as_dangerous_comparable()
             );
             prop_assert_eq!(got.der().as_ref(), crl.as_der());
+            prop_assert_eq!(got.der_sha256(), &Sha256::hash(crl.as_der()));
             prop_assert_eq!(
                 got.this_update().as_secs(),
                 crl.params().this_update.unix_timestamp() as u64

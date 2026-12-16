@@ -49,3 +49,59 @@ impl CrlState {
         self.this_update
     }
 }
+
+/// [`CertId`] intentionally does not implement [`PartialEq`] - the issuer cert
+/// IDs are compared via their [`DangerousComparableId`] representation.
+///
+/// [`DangerousComparableId`]: rc_crypto::certificate::id::DangerousComparableId
+impl PartialEq for CrlState {
+    fn eq(&self, other: &Self) -> bool {
+        self.issuer_cert_id.as_dangerous_comparable()
+            == other.issuer_cert_id.as_dangerous_comparable()
+            && self.der_sha256 == other.der_sha256
+            && self.this_update == other.this_update
+    }
+}
+
+impl Eq for CrlState {}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use proptest::prelude::*;
+    use rc_crypto::hash::{HashAlgo, Sha256};
+
+    use super::*;
+
+    /// Generate a [`CrlState`] with bounded cardinality.
+    ///
+    /// Returns the [`CrlState`] and the seed values used to construct it. If
+    /// the seed values are equal, the [`CrlState`] MUST be equal.
+    fn arbitrary_crl_state() -> impl Strategy<Value = (CrlState, (u8, u8, u64))> {
+        (0..2_u8, 0..2_u8, 0..2_u64).prop_map(|(id, der, this_update)| {
+            let state = CrlState::new(
+                CertId::try_from(vec![id; CertId::MIN_LENGTH]).expect("valid length cert ID"),
+                Sha256::hash(&[der]),
+                UnixTime::since_unix_epoch(Duration::from_secs(this_update)),
+            );
+            (state, (id, der, this_update))
+        })
+    }
+
+    proptest! {
+        /// Two [`CrlState`] are equal iff all fields are equal.
+        #[test]
+        fn prop_partial_eq(
+            (a, a_fields) in arbitrary_crl_state(),
+            (b, b_fields) in arbitrary_crl_state(),
+        ) {
+            // Reflexive.
+            prop_assert_eq!(&a, &a.clone());
+
+            // Equal iff all fields are equal, and symmetric.
+            prop_assert_eq!(a == b, a_fields == b_fields);
+            prop_assert_eq!(a == b, b == a);
+        }
+    }
+}

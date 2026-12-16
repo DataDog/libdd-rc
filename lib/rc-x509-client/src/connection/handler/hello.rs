@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use rc_crypto::connection_id::IdNonce;
 use rc_x509_proto_helpers::CertFuseFilter;
+use rc_x509_trust::crl::CrlState;
 use tokio_util::bytes::Bytes;
 
 use crate::{app_info::AppInfo, codec::ClientToServer, instance_state::InstanceState};
@@ -24,6 +25,7 @@ pub(super) fn build_hello(
     app_info: &AppInfo,
     instance_state: &InstanceState,
     cert_cache_filter: Option<Arc<CertFuseFilter>>,
+    crls: Vec<CrlState>,
 ) -> (IdNonce, ClientToServer) {
     let nonce = IdNonce::default();
     let client_nonce = Bytes::copy_from_slice(nonce.as_bytes());
@@ -41,8 +43,7 @@ pub(super) fn build_hello(
             app_version: app_info.version().clone(), // Refclone
             metadata: instance_state.host_metadata().latest(),
             cert_cache_filter,
-            // TODO: report the CRLs held by the client.
-            crls: Vec::new(),
+            crls,
         },
     )
 }
@@ -65,6 +66,7 @@ mod tests {
             &AppInfo::new("test", "0.0.0"),
             &InstanceState::new(publisher),
             None,
+            Vec::new(),
         );
 
         let wire: v1::ClientToServer =

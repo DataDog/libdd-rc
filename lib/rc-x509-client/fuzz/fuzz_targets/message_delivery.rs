@@ -208,4 +208,9 @@ impl AttestationVerifier for FuzzVerifier {
         // There is no certificate cache.
         None
     }
+
+    fn crl_state(&self) -> Vec<rc_x509_trust::crl::CrlState> {
+        // There are no CRLs.
+        Vec::new()
+    }
 }

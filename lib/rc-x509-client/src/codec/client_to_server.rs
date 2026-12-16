@@ -287,7 +287,7 @@ mod tests {
                     // representations.
                     && a_filter.as_deref().cloned().map(v1::CertFuseFilter::from)
                         == b_filter.as_deref().cloned().map(v1::CertFuseFilter::from)
-                    && crls_eq(a_crls, b_crls)
+                    && a_crls == b_crls
             }
             (
                 ClientToServer::DispatchResponse {
@@ -324,7 +324,7 @@ mod tests {
             (
                 ClientToServer::RevocationState { crls: a_crls },
                 ClientToServer::RevocationState { crls: b_crls },
-            ) => crls_eq(a_crls, b_crls),
+            ) => a_crls == b_crls,
             (
                 ClientToServer::Pong
                 | ClientToServer::ClientHello { .. }
@@ -336,20 +336,6 @@ mod tests {
                 _,
             ) => false,
         }
-    }
-
-    /// Compare two sets of [`CrlState`] for equality.
-    ///
-    /// [`CrlState`] cannot implement [`PartialEq`] as [`CertId`] intentionally
-    /// does not implement it.
-    fn crls_eq(a: &[CrlState], b: &[CrlState]) -> bool {
-        a.len() == b.len()
-            && a.iter().zip(b).all(|(a, b)| {
-                a.issuer_cert_id().as_dangerous_comparable()
-                    == b.issuer_cert_id().as_dangerous_comparable()
-                    && a.der_sha256() == b.der_sha256()
-                    && a.this_update() == b.this_update()
-            })
     }
 
     #[test]
