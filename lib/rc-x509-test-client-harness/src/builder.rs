@@ -42,13 +42,13 @@ impl TestClientBuilder {
 
         if let Some(ca) = &self.ca {
             cfg_select! {
-                debug_assertions => client = client.with_testing_verifier(
+                any(debug_assertions, feature = "_danger") => client = client.with_testing_verifier(
                     TrustStore::new(
                         [ca.clone(), ca.clone()],
                         MemoryCertCache::new(DEFAULT_APPROX_MAX_CERT_CACHE_BYTES as _),
                     )
                 ),
-                _ => panic!("enabling testing roots is only possible in debug builds"),
+                _ => panic!("enabling testing roots is only possible in debug builds or with the _danger feature"),
             };
         }
 
@@ -58,7 +58,8 @@ impl TestClientBuilder {
     /// Set the root CA to use when verifying payloads.
     ///
     /// NOTE: this can only be used in "dev" builds (with `debug_assertions`
-    /// enabled) else building the client will fail with a compiler error.
+    /// enabled) or with the `_danger` feature enabled, else building the
+    /// client will panic.
     pub fn with_testing_roots(mut self, roots: RootCertificate) -> Self {
         self.ca = Some(roots);
         self
