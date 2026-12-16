@@ -76,6 +76,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `google.protobuf.Timestamp` is mapped to `prost_types::Timestamp`, which
     // doesn't implement `Arbitrary`, so it needs a manual strategy too.
     for v in [
+        "rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse.delivered_at",
         "rc.x509.magic_tunnel.remote_config.v1.PingResponse.now",
         "rc.x509.protocol.v1.ClientRevocationState.Entry.this_update",
     ] {

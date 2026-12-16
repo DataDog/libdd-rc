@@ -10,6 +10,7 @@ import (
 	rc_secrets "github.com/DataDog/libdd-rc/ffi-hosts/go/rcproto/magic_tunnel/remote_config/rc_secrets"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -93,7 +94,9 @@ func (x *DeliverSecretsRequest) GetReason() string {
 type DeliverSecretsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Summaries of the secrets received by the client.
-	Received      []*ReceivedSecret `protobuf:"bytes,1,rep,name=received,proto3" json:"received,omitempty"`
+	Received []*ReceivedSecret `protobuf:"bytes,1,rep,name=received,proto3" json:"received,omitempty"`
+	// Timestamp when the client received the secrets.
+	DeliveredAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=delivered_at,json=deliveredAt,proto3" json:"delivered_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -135,15 +138,20 @@ func (x *DeliverSecretsResponse) GetReceived() []*ReceivedSecret {
 	return nil
 }
 
+func (x *DeliverSecretsResponse) GetDeliveredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DeliveredAt
+	}
+	return nil
+}
+
 // Non-sensitive summary proving a secret was received without echoing plaintext.
 type ReceivedSecret struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Identifier of the received secret.
 	SecretId string `protobuf:"bytes,1,opt,name=secret_id,json=secretId,proto3" json:"secret_id,omitempty"`
 	// 12-character hex SHA-256 prefix of the secret payload.
-	Fingerprint string `protobuf:"bytes,2,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
-	// Byte length of the secret payload.
-	Length        uint32 `protobuf:"varint,3,opt,name=length,proto3" json:"length,omitempty"`
+	Fingerprint   string `protobuf:"bytes,2,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -192,28 +200,21 @@ func (x *ReceivedSecret) GetFingerprint() string {
 	return ""
 }
 
-func (x *ReceivedSecret) GetLength() uint32 {
-	if x != nil {
-		return x.Length
-	}
-	return 0
-}
-
 var File_rc_x509_magic_tunnel_remote_config_v1_rc_secrets_debug_proto protoreflect.FileDescriptor
 
 const file_rc_x509_magic_tunnel_remote_config_v1_rc_secrets_debug_proto_rawDesc = "" +
 	"\n" +
-	"<rc/x509/magic_tunnel/remote_config/v1/rc_secrets_debug.proto\x12%rc.x509.magic_tunnel.remote_config.v1\x1a>rc/x509/magic_tunnel/remote_config/rc_secrets/v1/secrets.proto\"\xb1\x01\n" +
+	"<rc/x509/magic_tunnel/remote_config/v1/rc_secrets_debug.proto\x12%rc.x509.magic_tunnel.remote_config.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a>rc/x509/magic_tunnel/remote_config/rc_secrets/v1/secrets.proto\"\xb1\x01\n" +
 	"\x15DeliverSecretsRequest\x12[\n" +
 	"\asecrets\x18\x01 \x01(\v2A.rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsEnvelopeR\asecrets\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\x16\n" +
-	"\x06reason\x18\x03 \x01(\tR\x06reason\"k\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\"\xaa\x01\n" +
 	"\x16DeliverSecretsResponse\x12Q\n" +
-	"\breceived\x18\x01 \x03(\v25.rc.x509.magic_tunnel.remote_config.v1.ReceivedSecretR\breceived\"g\n" +
+	"\breceived\x18\x01 \x03(\v25.rc.x509.magic_tunnel.remote_config.v1.ReceivedSecretR\breceived\x12=\n" +
+	"\fdelivered_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\vdeliveredAt\"O\n" +
 	"\x0eReceivedSecret\x12\x1b\n" +
 	"\tsecret_id\x18\x01 \x01(\tR\bsecretId\x12 \n" +
-	"\vfingerprint\x18\x02 \x01(\tR\vfingerprint\x12\x16\n" +
-	"\x06length\x18\x03 \x01(\rR\x06length2\xa7\x01\n" +
+	"\vfingerprint\x18\x02 \x01(\tR\vfingerprint2\xa7\x01\n" +
 	"\x15RCSecretsDebugService\x12\x8d\x01\n" +
 	"\x0eDeliverSecrets\x12<.rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsRequest\x1a=.rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponseB\\ZZgithub.com/DataDog/libdd-rc/ffi-hosts/go/rcproto/magic_tunnel/remote_config;remoteconfigv1b\x06proto3"
 
@@ -235,17 +236,19 @@ var file_rc_x509_magic_tunnel_remote_config_v1_rc_secrets_debug_proto_goTypes = 
 	(*DeliverSecretsResponse)(nil),     // 1: rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse
 	(*ReceivedSecret)(nil),             // 2: rc.x509.magic_tunnel.remote_config.v1.ReceivedSecret
 	(*rc_secrets.SecretsEnvelope)(nil), // 3: rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsEnvelope
+	(*timestamppb.Timestamp)(nil),      // 4: google.protobuf.Timestamp
 }
 var file_rc_x509_magic_tunnel_remote_config_v1_rc_secrets_debug_proto_depIdxs = []int32{
 	3, // 0: rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsRequest.secrets:type_name -> rc.x509.magic_tunnel.remote_config.rc_secrets.v1.SecretsEnvelope
 	2, // 1: rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse.received:type_name -> rc.x509.magic_tunnel.remote_config.v1.ReceivedSecret
-	0, // 2: rc.x509.magic_tunnel.remote_config.v1.RCSecretsDebugService.DeliverSecrets:input_type -> rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsRequest
-	1, // 3: rc.x509.magic_tunnel.remote_config.v1.RCSecretsDebugService.DeliverSecrets:output_type -> rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse
-	3, // [3:4] is the sub-list for method output_type
-	2, // [2:3] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	4, // 2: rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse.delivered_at:type_name -> google.protobuf.Timestamp
+	0, // 3: rc.x509.magic_tunnel.remote_config.v1.RCSecretsDebugService.DeliverSecrets:input_type -> rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsRequest
+	1, // 4: rc.x509.magic_tunnel.remote_config.v1.RCSecretsDebugService.DeliverSecrets:output_type -> rc.x509.magic_tunnel.remote_config.v1.DeliverSecretsResponse
+	4, // [4:5] is the sub-list for method output_type
+	3, // [3:4] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_rc_x509_magic_tunnel_remote_config_v1_rc_secrets_debug_proto_init() }

@@ -265,12 +265,12 @@ mod tests {
 
     #[test]
     fn test_delivered_secret_debug_redacts_payload() {
-        let secret = magic_tunnel::remote_config::rc_secrets::v1::DeliveredSecret {
+        let delivered = magic_tunnel::remote_config::rc_secrets::v1::DeliveredSecret {
             secret_id: "db-password".to_string(),
             payload: b"super-secret-value".to_vec(),
         };
 
-        let got = format!("{secret:?}");
+        let got = format!("{delivered:?}");
         assert!(got.contains("db-password"), "{got}");
         assert!(!got.contains("super-secret-value"), "{got}");
         assert!(!got.contains("115, 117, 112"), "{got}"); // raw byte debug of "sup"
