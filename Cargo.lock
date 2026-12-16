@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "rc-crypto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "arbitrary",
  "assert_matches",
@@ -1575,7 +1575,7 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-client"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "arbitrary",
  "assert_matches",
@@ -1674,7 +1674,7 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-proto-helpers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "proptest",
  "rc-crypto",
@@ -1698,14 +1698,14 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-roots"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "rc-crypto",
 ]
 
 [[package]]
 name = "rc-x509-test-client-harness"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "assert_matches",
  "proptest",
@@ -1724,7 +1724,7 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-test-helpers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jiff",
  "proptest",
@@ -1737,7 +1737,7 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-trust"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "arbitrary",
  "assert_matches",
