@@ -76,6 +76,9 @@ pub enum ClientToServer {
             proptest(strategy = "crate::tests::arbitrary_cert_fuse_filter()")
         )]
         cert_cache_filter: Option<Arc<CertFuseFilter>>,
+        /// A summary of every CRL held by the client.
+        #[cfg_attr(test, proptest(strategy = "crate::tests::arbitrary_crl_states()"))]
+        crls: Vec<CrlState>,
     },
 
     /// An async response to a [`ServerToClient::Dispatch`] request.
@@ -145,6 +148,7 @@ impl From<ClientToServer> for Bytes {
                 app_version,
                 metadata,
                 cert_cache_filter,
+                crls,
             } => Message::ClientHello(v1::ClientHello {
                 graceful_disconnection_count: graceful.as_raw(),
                 ungraceful_disconnection_count: ungraceful.as_raw(),
@@ -167,6 +171,7 @@ impl From<ClientToServer> for Bytes {
                 }),
                 cert_cache_filter: cert_cache_filter
                     .map(|v| v1::CertFuseFilter::from(Arc::unwrap_or_clone(v))),
+                revocation_state: Some(revocation_state(crls)),
             }),
 
             ClientToServer::Pong => Message::Pong(v1::Pong::default()),
@@ -199,26 +204,31 @@ impl From<ClientToServer> for Bytes {
             }
 
             ClientToServer::RevocationState { crls } => {
-                Message::RevocationState(v1::ClientRevocationState {
-                    crl: crls
-                        .into_iter()
-                        .map(|v| v1::client_revocation_state::Entry {
-                            issuer_cert_id: Vec::from(v.issuer_cert_id().clone()).into(),
-                            der_hash_sha256: Bytes::copy_from_slice(v.der_sha256().as_bytes()),
-                            this_update: Some(Timestamp {
-                                seconds: i64::try_from(v.this_update().as_secs())
-                                    .unwrap_or(i64::MAX),
-                                nanos: 0,
-                            }),
-                        })
-                        .collect(),
-                })
+                Message::RevocationState(revocation_state(crls))
             }
         };
 
         encode(&v1::ClientToServer {
             message: Some(wire),
         })
+    }
+}
+
+/// Construct the wire representation of the client revocation state from the
+/// set of `crls` held by the client.
+fn revocation_state(crls: Vec<CrlState>) -> v1::ClientRevocationState {
+    v1::ClientRevocationState {
+        crl: crls
+            .into_iter()
+            .map(|v| v1::client_revocation_state::Entry {
+                issuer_cert_id: Vec::from(v.issuer_cert_id().clone()).into(),
+                der_hash_sha256: Bytes::copy_from_slice(v.der_sha256().as_bytes()),
+                this_update: Some(Timestamp {
+                    seconds: i64::try_from(v.this_update().as_secs()).unwrap_or(i64::MAX),
+                    nanos: 0,
+                }),
+            })
+            .collect(),
     }
 }
 
@@ -248,6 +258,7 @@ mod tests {
                     app_version: a_app_version,
                     metadata: a_metadata,
                     cert_cache_filter: a_filter,
+                    crls: a_crls,
                 },
                 ClientToServer::ClientHello {
                     client_nonce: b_nonce,
@@ -260,6 +271,7 @@ mod tests {
                     app_version: b_app_version,
                     metadata: b_metadata,
                     cert_cache_filter: b_filter,
+                    crls: b_crls,
                 },
             ) => {
                 a_nonce == b_nonce
@@ -275,6 +287,7 @@ mod tests {
                     // representations.
                     && a_filter.as_deref().cloned().map(v1::CertFuseFilter::from)
                         == b_filter.as_deref().cloned().map(v1::CertFuseFilter::from)
+                    && crls_eq(a_crls, b_crls)
             }
             (
                 ClientToServer::DispatchResponse {
@@ -311,15 +324,7 @@ mod tests {
             (
                 ClientToServer::RevocationState { crls: a_crls },
                 ClientToServer::RevocationState { crls: b_crls },
-            ) => {
-                a_crls.len() == b_crls.len()
-                    && a_crls.iter().zip(b_crls).all(|(a, b)| {
-                        a.issuer_cert_id().as_dangerous_comparable()
-                            == b.issuer_cert_id().as_dangerous_comparable()
-                            && a.der_sha256() == b.der_sha256()
-                            && a.this_update() == b.this_update()
-                    })
-            }
+            ) => crls_eq(a_crls, b_crls),
             (
                 ClientToServer::Pong
                 | ClientToServer::ClientHello { .. }
@@ -331,6 +336,20 @@ mod tests {
                 _,
             ) => false,
         }
+    }
+
+    /// Compare two sets of [`CrlState`] for equality.
+    ///
+    /// [`CrlState`] cannot implement [`PartialEq`] as [`CertId`] intentionally
+    /// does not implement it.
+    fn crls_eq(a: &[CrlState], b: &[CrlState]) -> bool {
+        a.len() == b.len()
+            && a.iter().zip(b).all(|(a, b)| {
+                a.issuer_cert_id().as_dangerous_comparable()
+                    == b.issuer_cert_id().as_dangerous_comparable()
+                    && a.der_sha256() == b.der_sha256()
+                    && a.this_update() == b.this_update()
+            })
     }
 
     #[test]

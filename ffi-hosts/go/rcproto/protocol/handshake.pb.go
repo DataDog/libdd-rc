@@ -88,6 +88,9 @@ type ClientHello struct {
 	// connections and MAY be mutated concurrently, or evict entries held in the
 	// cache after this snapshot was generated.
 	CertCacheFilter *CertFuseFilter `protobuf:"bytes,14,opt,name=cert_cache_filter,json=certCacheFilter,proto3,oneof" json:"cert_cache_filter,omitempty"`
+	// The full set of CRLs held by the client at the time this `ClientHello`
+	// was sent.
+	RevocationState *ClientRevocationState `protobuf:"bytes,15,opt,name=revocation_state,json=revocationState,proto3" json:"revocation_state,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -216,6 +219,13 @@ func (x *ClientHello) GetMetadataSnapshot() *MetadataSnapshot {
 func (x *ClientHello) GetCertCacheFilter() *CertFuseFilter {
 	if x != nil {
 		return x.CertCacheFilter
+	}
+	return nil
+}
+
+func (x *ClientHello) GetRevocationState() *ClientRevocationState {
+	if x != nil {
+		return x.RevocationState
 	}
 	return nil
 }
@@ -350,7 +360,7 @@ var File_rc_x509_protocol_v1_handshake_proto protoreflect.FileDescriptor
 
 const file_rc_x509_protocol_v1_handshake_proto_rawDesc = "" +
 	"\n" +
-	"#rc/x509/protocol/v1/handshake.proto\x12\x13rc.x509.protocol.v1\x1a*rc/x509/protocol/v1/cert_fuse_filter.proto\x1a'rc/x509/protocol/v1/connection_id.proto\x1a\"rc/x509/protocol/v1/metadata.proto\"\x8e\x06\n" +
+	"#rc/x509/protocol/v1/handshake.proto\x12\x13rc.x509.protocol.v1\x1a*rc/x509/protocol/v1/cert_fuse_filter.proto\x1a'rc/x509/protocol/v1/connection_id.proto\x1a\"rc/x509/protocol/v1/metadata.proto\x1a$rc/x509/protocol/v1/revocation.proto\"\xe5\x06\n" +
 	"\vClientHello\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\fR\x05nonce\x12@\n" +
 	"\x1cgraceful_disconnection_count\x18\x02 \x01(\x04R\x1agracefulDisconnectionCount\x12D\n" +
@@ -368,7 +378,8 @@ const file_rc_x509_protocol_v1_handshake_proto_rawDesc = "" +
 	"appVersion\x12T\n" +
 	"'last_closed_connection_duration_seconds\x18\v \x01(\x04R#lastClosedConnectionDurationSeconds\x12R\n" +
 	"\x11metadata_snapshot\x18\r \x01(\v2%.rc.x509.protocol.v1.MetadataSnapshotR\x10metadataSnapshot\x12T\n" +
-	"\x11cert_cache_filter\x18\x0e \x01(\v2#.rc.x509.protocol.v1.CertFuseFilterH\x02R\x0fcertCacheFilter\x88\x01\x01B\x0e\n" +
+	"\x11cert_cache_filter\x18\x0e \x01(\v2#.rc.x509.protocol.v1.CertFuseFilterH\x02R\x0fcertCacheFilter\x88\x01\x01\x12U\n" +
+	"\x10revocation_state\x18\x0f \x01(\v2*.rc.x509.protocol.v1.ClientRevocationStateR\x0frevocationStateB\x0e\n" +
 	"\f_version_preB\x11\n" +
 	"\x0f_version_commitB\x14\n" +
 	"\x12_cert_cache_filter\"{\n" +
@@ -392,22 +403,24 @@ func file_rc_x509_protocol_v1_handshake_proto_rawDescGZIP() []byte {
 
 var file_rc_x509_protocol_v1_handshake_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_rc_x509_protocol_v1_handshake_proto_goTypes = []any{
-	(*ClientHello)(nil),         // 0: rc.x509.protocol.v1.ClientHello
-	(*ClientHelloAck)(nil),      // 1: rc.x509.protocol.v1.ClientHelloAck
-	(*SetReconnectionData)(nil), // 2: rc.x509.protocol.v1.SetReconnectionData
-	(*MetadataSnapshot)(nil),    // 3: rc.x509.protocol.v1.MetadataSnapshot
-	(*CertFuseFilter)(nil),      // 4: rc.x509.protocol.v1.CertFuseFilter
-	(*ConnectionId)(nil),        // 5: rc.x509.protocol.v1.ConnectionId
+	(*ClientHello)(nil),           // 0: rc.x509.protocol.v1.ClientHello
+	(*ClientHelloAck)(nil),        // 1: rc.x509.protocol.v1.ClientHelloAck
+	(*SetReconnectionData)(nil),   // 2: rc.x509.protocol.v1.SetReconnectionData
+	(*MetadataSnapshot)(nil),      // 3: rc.x509.protocol.v1.MetadataSnapshot
+	(*CertFuseFilter)(nil),        // 4: rc.x509.protocol.v1.CertFuseFilter
+	(*ClientRevocationState)(nil), // 5: rc.x509.protocol.v1.ClientRevocationState
+	(*ConnectionId)(nil),          // 6: rc.x509.protocol.v1.ConnectionId
 }
 var file_rc_x509_protocol_v1_handshake_proto_depIdxs = []int32{
 	3, // 0: rc.x509.protocol.v1.ClientHello.metadata_snapshot:type_name -> rc.x509.protocol.v1.MetadataSnapshot
 	4, // 1: rc.x509.protocol.v1.ClientHello.cert_cache_filter:type_name -> rc.x509.protocol.v1.CertFuseFilter
-	5, // 2: rc.x509.protocol.v1.ClientHelloAck.connection_id:type_name -> rc.x509.protocol.v1.ConnectionId
-	3, // [3:3] is the sub-list for method output_type
-	3, // [3:3] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	5, // 2: rc.x509.protocol.v1.ClientHello.revocation_state:type_name -> rc.x509.protocol.v1.ClientRevocationState
+	6, // 3: rc.x509.protocol.v1.ClientHelloAck.connection_id:type_name -> rc.x509.protocol.v1.ConnectionId
+	4, // [4:4] is the sub-list for method output_type
+	4, // [4:4] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_rc_x509_protocol_v1_handshake_proto_init() }
@@ -418,6 +431,7 @@ func file_rc_x509_protocol_v1_handshake_proto_init() {
 	file_rc_x509_protocol_v1_cert_fuse_filter_proto_init()
 	file_rc_x509_protocol_v1_connection_id_proto_init()
 	file_rc_x509_protocol_v1_metadata_proto_init()
+	file_rc_x509_protocol_v1_revocation_proto_init()
 	file_rc_x509_protocol_v1_handshake_proto_msgTypes[0].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

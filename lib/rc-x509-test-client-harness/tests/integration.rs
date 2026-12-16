@@ -89,6 +89,7 @@ async fn test_handshake() {
             app_version,
             metadata,
             cert_cache_filter,
+            crls,
         } => {
             assert_eq!(client_nonce.len(), 16); // 128 bits of randomness
             assert_eq!(graceful.as_raw(), 0);
@@ -101,6 +102,9 @@ async fn test_handshake() {
 
             // A filter describing the (empty) certificate cache is provided.
             assert!(cert_cache_filter.is_some());
+
+            // No CRLs are reported yet.
+            assert!(crls.is_empty());
 
             (client_nonce, version_info)
         }

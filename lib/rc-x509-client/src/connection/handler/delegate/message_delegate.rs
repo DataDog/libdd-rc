@@ -274,6 +274,7 @@ mod tests {
                 app_version,
                 metadata,
                 cert_cache_filter,
+                crls,
             }) => {
                 assert_eq!(graceful.as_raw(), 0);
                 assert_eq!(ungraceful.as_raw(), 0);
@@ -287,6 +288,9 @@ mod tests {
 
                 // The mock verifier holds no certificate cache.
                 assert!(cert_cache_filter.is_none());
+
+                // No CRLs are reported yet.
+                assert!(crls.is_empty());
 
                 client_nonce
             }
