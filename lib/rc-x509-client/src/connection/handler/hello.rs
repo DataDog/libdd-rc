@@ -41,6 +41,8 @@ pub(super) fn build_hello(
             app_version: app_info.version().clone(), // Refclone
             metadata: instance_state.host_metadata().latest(),
             cert_cache_filter,
+            // TODO: report the CRLs held by the client.
+            crls: Vec::new(),
         },
     )
 }
