@@ -38,4 +38,14 @@ impl TestCrl {
     pub fn as_der(&self) -> &[u8] {
         &self.der
     }
+
+    /// Return a mutable reference to the DER encoded CRL, for tampering.
+    pub(crate) fn der_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.der
+    }
+
+    /// Return the construction parameters.
+    pub fn params(&self) -> &CertificateRevocationListParams {
+        &self.params
+    }
 }

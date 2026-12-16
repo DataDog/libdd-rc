@@ -13,14 +13,14 @@
 // limitations under the License.
 
 use jiff::{SignedDuration, Timestamp};
-use rc_crypto::certificate::Certificate;
+use rc_crypto::{certificate::Certificate, keys::PrivateKey};
 use rcgen::{
-    CertificateParams, CertificateRevocationListParams, Issuer, KeyIdMethod, RevokedCertParams,
-    SerialNumber,
+    CertificateParams, CertificateRevocationListParams, DistinguishedName, Issuer, KeyIdMethod,
+    RevokedCertParams, SerialNumber,
 };
 use time::OffsetDateTime;
 
-use crate::test_issuer::{Identity, TestCrl};
+use crate::test_issuer::{CrlMutator, Identity, TestCrl};
 
 /// Construct a [`TestCrl`] signed by an [`Identity`].
 ///
@@ -38,6 +38,12 @@ pub struct CrlBuilder<'a> {
     next_update: Option<Timestamp>,
     authority_key_id: Vec<u8>,
     revoked: Vec<SerialNumber>,
+
+    /// The issuer DN in the CRL.
+    issuer_name: DistinguishedName,
+
+    /// Override the key used to sign the CRL (default: the issuer key).
+    signing_key: Option<PrivateKey>,
 }
 
 impl<'a> CrlBuilder<'a> {
@@ -49,6 +55,8 @@ impl<'a> CrlBuilder<'a> {
             next_update: None,
             authority_key_id: issuer.cert().cert_id().clone().into(),
             revoked: vec![],
+            issuer_name: issuer.subject().clone(),
+            signing_key: None,
         }
     }
 
@@ -72,6 +80,19 @@ impl<'a> CrlBuilder<'a> {
         self
     }
 
+    /// Override the issuer DN in the CRL (default: the subject DN of the
+    /// issuer certificate).
+    pub fn issuer_name(mut self, name: DistinguishedName) -> Self {
+        self.issuer_name = name;
+        self
+    }
+
+    /// Sign the CRL with `key` instead of the issuer key.
+    pub fn signing_key(mut self, key: PrivateKey) -> Self {
+        self.signing_key = Some(key);
+        self
+    }
+
     /// Revoke `cert`, as of the `thisUpdate` of this CRL.
     pub fn revoke(mut self, cert: &Certificate) -> Self {
         self.revoked
@@ -79,13 +100,19 @@ impl<'a> CrlBuilder<'a> {
         self
     }
 
+    /// Apply `mutator` to this builder, and to the resulting [`TestCrl`].
+    pub fn build_with(self, mutator: &impl CrlMutator) -> TestCrl {
+        mutator.complete(mutator.builder(self).build())
+    }
+
     /// Sign the CRL with the key of the issuer.
     pub fn build(self) -> TestCrl {
         // No key usages are set for the issuer, as rcgen otherwise refuses to
         // sign a CRL for an issuer without the cRLSign key usage.
         let mut issuer_params = CertificateParams::default();
-        issuer_params.distinguished_name = self.issuer.subject().clone();
-        let issuer = Issuer::new(issuer_params, self.issuer.key());
+        issuer_params.distinguished_name = self.issuer_name;
+        let key = self.signing_key.as_ref().unwrap_or(self.issuer.key());
+        let issuer = Issuer::new(issuer_params, key);
 
         let this_update = to_offset_date_time(self.this_update);
         let next_update = to_offset_date_time(
