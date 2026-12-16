@@ -46,8 +46,15 @@ mod mocks;
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use rc_crypto::certificate::id::CertId;
+    use std::time::Duration;
+
+    use rc_crypto::{
+        certificate::id::CertId,
+        hash::{HashAlgo, Sha256},
+    };
     use rc_x509_proto_helpers::CertFuseFilter;
+    use rc_x509_trust::crl::CrlState;
+    use rustls_pki_types::UnixTime;
     use tokio_util::bytes::Bytes;
 
     pub(crate) fn arbitrary_bytes(
@@ -70,6 +77,22 @@ mod tests {
     pub(crate) fn arbitrary_cert_id() -> impl Strategy<Value = CertId> {
         prop::collection::vec(any::<u8>(), CertId::MIN_LENGTH..=CertId::MAX_LENGTH)
             .prop_map(|v| CertId::try_from(v).expect("valid length cert ID"))
+    }
+
+    /// Generate an arbitrary set of [`CrlState`].
+    pub(crate) fn arbitrary_crl_states() -> impl Strategy<Value = Vec<CrlState>> {
+        prop::collection::vec(
+            (arbitrary_cert_id(), arbitrary_bytes(0..64), any::<u32>()).prop_map(
+                |(issuer_cert_id, der, this_update)| {
+                    CrlState::new(
+                        issuer_cert_id,
+                        Sha256::hash(&der),
+                        UnixTime::since_unix_epoch(Duration::from_secs(this_update.into())),
+                    )
+                },
+            ),
+            0..4,
+        )
     }
 
     /// Generate an optional [`CertFuseFilter`] containing an arbitrary set of

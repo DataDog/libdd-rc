@@ -16,7 +16,9 @@
 
 mod accepted_crl;
 mod error;
+mod state;
 mod untrusted;
 
 pub use error::*;
+pub use state::*;
 pub use untrusted::*;

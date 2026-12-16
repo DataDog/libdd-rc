@@ -125,6 +125,7 @@ pub const FILE_DESCRIPTOR_SET: &[u8] =
 
 // Re-exports for callers to import, instead of having to depend on `prost`
 // directly.
+pub use pbjson_types::Timestamp;
 pub use prost::{DecodeError, Message as Serialisable};
 
 /// Encode an instance of `T` into a byte array that can be decoded with
