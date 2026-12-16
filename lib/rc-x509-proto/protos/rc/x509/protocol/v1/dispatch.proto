@@ -83,6 +83,10 @@ message DispatchResponse {
     // certificate) and cannot accept any more. The message will not be
     // delivered.
     DISPATCH_ERROR_DEFERRED_LIMIT_REACHED = 9;
+
+    // The host application returned a MagicTunnelResponse whose response bytes
+    // exceed the maximum allowed size (5 MiB). The response is discarded.
+    DISPATCH_ERROR_RESPONSE_TOO_LARGE = 10;
   }
 
   oneof result {

@@ -35,6 +35,15 @@ use crate::{Payload, host_runtime::CorrelationId};
 /// SHOULD be generated one-to-one to dispatch requests.
 const DISPATCH_QUEUE_LEN: usize = 255;
 
+/// The maximum length (in bytes) of the `response` bytes in a
+/// [`MagicTunnelResponse`] returned by the host application.
+///
+/// Responses larger than this are discarded, and a
+/// [`DispatchError::ResponseTooLarge`] is returned to the server instead.
+///
+/// [`MagicTunnelResponse`]: rc_x509_proto::magic_tunnel::v1::MagicTunnelResponse
+pub const MAX_MAGIC_TUNNEL_RESPONSE_BYTES: usize = 5 * 1024 * 1024;
+
 /// A payload to pass to the host application for further processing.
 #[derive(Debug)]
 pub struct Dispatch {
@@ -131,6 +140,13 @@ pub enum DispatchError {
     /// The message will not be delivered.
     #[error("deferred payload verification limit reached")]
     DeferredLimitReached,
+
+    /// The host application returned a magic tunnel response whose `response`
+    /// bytes exceed [`MAX_MAGIC_TUNNEL_RESPONSE_BYTES`].
+    ///
+    /// The response is discarded.
+    #[error("dispatch response of {0} bytes exceeds the maximum allowed size")]
+    ResponseTooLarge(usize),
 }
 
 impl From<DispatchError> for v1::dispatch_response::DispatchError {
@@ -145,6 +161,7 @@ impl From<DispatchError> for v1::dispatch_response::DispatchError {
             DispatchError::UnknownHostDispatchError => Self::ClientReturnedUnknown,
             DispatchError::HandlerExecTimeout => Self::HandlerExecTimeout,
             DispatchError::DeferredLimitReached => Self::DeferredLimitReached,
+            DispatchError::ResponseTooLarge(_) => Self::ResponseTooLarge,
         }
     }
 }
@@ -360,6 +377,9 @@ mod tests {
                 }
                 v1::dispatch_response::DispatchError::DeferredLimitReached => {
                     Self::DeferredLimitReached
+                }
+                v1::dispatch_response::DispatchError::ResponseTooLarge => {
+                    Self::ResponseTooLarge(MAX_MAGIC_TUNNEL_RESPONSE_BYTES + 1)
                 }
             }
         }
