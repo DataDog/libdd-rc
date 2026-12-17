@@ -52,6 +52,8 @@ impl RevocationStore {
     ///     issuer MUST be a root).
     ///   * The CRL MUST be signed by the issuer.
     ///   * The issuer certificate MUST have the `cRLSign` key usage bit set.
+    ///   * The CRL MUST NOT be an indirect CRL - only the issuer of a
+    ///     certificate can revoke it.
     ///   * The CRL `thisUpdate` MUST be less than or equal to `now`, and the
     ///     `nextUpdate` MUST be greater than `now`.
     ///   * If a CRL is already held for the issuer, the new CRL MUST either
