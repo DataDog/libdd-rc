@@ -17,8 +17,11 @@
 mod accepted_crl;
 mod error;
 mod state;
+mod store;
 mod untrusted;
 
+pub(crate) use accepted_crl::*;
 pub use error::*;
 pub use state::*;
+pub(crate) use store::*;
 pub use untrusted::*;

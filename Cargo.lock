@@ -1743,6 +1743,7 @@ dependencies = [
  "arbitrary",
  "assert_matches",
  "bytes",
+ "jiff",
  "mini-moka",
  "proptest",
  "proptest-derive",
