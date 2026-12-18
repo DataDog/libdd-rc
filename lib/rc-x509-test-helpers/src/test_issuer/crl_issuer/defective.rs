@@ -16,6 +16,8 @@ use std::{fmt::Debug, sync::Arc};
 
 use proptest::prelude::*;
 
+use rc_crypto::certificate::SerialNumber;
+
 use crate::test_issuer::{CrlBuilder, CrlMutator, Identity, TestCrl};
 
 /// The outcome processing a [`DefectiveCrl`] MUST produce.
@@ -40,6 +42,9 @@ pub struct DefectiveCrl<E> {
 
     /// The defective CRL.
     crl: TestCrl,
+
+    /// The mutator applied to produce [`Self::crl`].
+    mutator: Arc<dyn CrlMutator>,
 
     /// The expected outcome of processing [`Self::crl`].
     expected: Expected<E>,
@@ -106,6 +111,7 @@ where
         issuer.prop_map(move |issuer| Self {
             defect,
             crl: CrlBuilder::new(&issuer).build_with(&mutator),
+            mutator: Arc::new(mutator.clone()),
             issuer,
             expected: expected(),
         })
@@ -119,6 +125,18 @@ where
     /// The defective CRL.
     pub fn crl(&self) -> &TestCrl {
         &self.crl
+    }
+
+    /// A CRL with the same defect as [`Self::crl()`], revoking the
+    /// certificates with the given `serials`.
+    pub fn build_revocations<'a>(
+        &self,
+        serials: impl IntoIterator<Item = &'a SerialNumber>,
+    ) -> TestCrl {
+        serials
+            .into_iter()
+            .fold(CrlBuilder::new(&self.issuer), CrlBuilder::revoke_serial)
+            .build_with(&*self.mutator)
     }
 
     /// Assert `got` is the outcome processing [`Self::crl()`] MUST produce.

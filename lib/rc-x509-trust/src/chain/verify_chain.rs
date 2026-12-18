@@ -17,7 +17,8 @@ use rustls_pki_types::{CertificateDer, SignatureVerificationAlgorithm, UnixTime}
 use thiserror::Error;
 use tracing::debug;
 use webpki::{
-    ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage, anchor_from_trusted_cert, aws_lc_rs,
+    CertRevocationList, ExpirationPolicy, ExtendedKeyUsageValidator, KeyPurposeId, KeyUsage,
+    RevocationOptionsBuilder, UnknownStatusPolicy, anchor_from_trusted_cert, aws_lc_rs,
 };
 
 use crate::{
@@ -389,13 +390,25 @@ impl From<webpki::Error> for ChainVerifyError {
 /// trusted [`Certificate`] is returned. If trust cannot be established, the
 /// [`UntrustedCert`] input is consumed.
 ///
+/// The full chain is checked for validity at time `now`.
+///
+/// # DNS Pin Enforcement
+///
 /// Any (optional) name constraints (see [RFC 5280 § 4.2.1.10]) on the
 /// intermediates are applied during verification to enforce any configured "DNS
 /// pins" that tie the certificates / signatures of one DC to a DNS name,
 /// preventing their reuse in other DCs.
 ///
-/// The full chain is checked for validity against the current system clock.
+/// # Revocation Checks
 ///
+/// Every certificate in the chain is checked for revocation using the
+/// authoritative CRL (if any) in `crls`. A certificate without an authoritative
+/// CRL is not revoked, and an expired authoritative CRL causes verification to
+/// fail. `crls` MUST contain only the CRLs issued by the certificates in
+/// `chain` - see [`RevocationStore::crls_for_chain()`].
+///
+/// [`RevocationStore::crls_for_chain()`]:
+///     crate::crl::RevocationStore::crls_for_chain
 /// [RFC 5280 § 4.2.1.10]:
 ///     https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.10
 pub(crate) fn verify_chain<'a>(
@@ -403,6 +416,8 @@ pub(crate) fn verify_chain<'a>(
     chain: &UntrustedChain,
     eku_policy: EKUPolicy,
     dns_name: &EndpointHostname,
+    crls: &[&CertRevocationList<'_>],
+    now: UnixTime,
 ) -> Result<&'a Certificate, ChainVerifyError> {
     let leaf_cert = CertificateDer::from(cert.as_der_slice());
 
@@ -415,15 +430,23 @@ pub(crate) fn verify_chain<'a>(
         .map(|v| CertificateDer::from(v.as_der_slice()))
         .collect::<Vec<_>>();
 
+    // Check revocation for every certificate in the chain, using the
+    // authoritative CRL for each certificate (if any).
+    let revocation = RevocationOptionsBuilder::new(crls).ok().map(|v| {
+        v.with_status_policy(UnknownStatusPolicy::Allow)
+            .with_expiration_policy(ExpirationPolicy::Enforce)
+            .build()
+    });
+
     // Verify the validity of the candidate chain.
     let ee = webpki::EndEntityCert::try_from(&leaf_cert)?;
     let _path = ee.verify_for_usage(
         ALLOWED_SIGNATURE_ALGORITHMS,
         &[anchor],
         &intermediates,
-        UnixTime::now(),
+        now,
         eku_policy,
-        None,
+        revocation,
         None,
     )?;
 
@@ -579,8 +602,15 @@ mod tests {
 
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
         let leaf = UntrustedCert::from(input.leaf.cert().clone());
-        let got = verify_chain(&leaf, &chain, EKUPolicy::RequireCodeSigning, &dns_name)
-            .expect("successfully validated chain");
+        let got = verify_chain(
+            &leaf,
+            &chain,
+            EKUPolicy::RequireCodeSigning,
+            &dns_name,
+            &[],
+            UnixTime::now(),
+        )
+        .expect("successfully validated chain");
 
         assert_eq!(got.fingerprint(), input.leaf.cert().fingerprint());
     }
@@ -631,6 +661,8 @@ mod tests {
             &candidate_chain,
             EKUPolicy::RequireCodeSigning,
             &dns_name,
+            &[],
+            UnixTime::now(),
         );
 
         // A helper to check if an EKU is codeSigning or not, used below.
@@ -737,6 +769,8 @@ mod tests {
             &candidate_chain,
             EKUPolicy::RequireCodeSigning,
             &dns_name,
+            &[],
+            UnixTime::now(),
         );
 
         // Every leaf SAN must be permitted by the intermediate name
@@ -795,8 +829,15 @@ mod tests {
         // Every mutation renders the chain invalid, so verification MUST
         // reject it, for the reason the mutation was designed to provoke.
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
-        let err = verify_chain(&leaf, &chain, EKUPolicy::RequireCodeSigning, &dns_name)
-            .expect_err("invalid chain must be rejected");
+        let err = verify_chain(
+            &leaf,
+            &chain,
+            EKUPolicy::RequireCodeSigning,
+            &dns_name,
+            &[],
+            UnixTime::now(),
+        )
+        .expect_err("invalid chain must be rejected");
 
         input.assert_err(ChainError::Verify(err));
     }
@@ -828,7 +869,14 @@ mod tests {
         // Every certificate in the chain is valid, and the chain is within the
         // depth limit, so it MUST be accepted.
         let dns_name = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
-        verify_chain(&leaf, &chain, EKUPolicy::RequireCodeSigning, &dns_name)
-            .expect("a chain within the path depth limit must be accepted");
+        verify_chain(
+            &leaf,
+            &chain,
+            EKUPolicy::RequireCodeSigning,
+            &dns_name,
+            &[],
+            UnixTime::now(),
+        )
+        .expect("a chain within the path depth limit must be accepted");
     }
 }

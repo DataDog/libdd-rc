@@ -13,7 +13,7 @@
 // limitations under the License.
 
 use jiff::{SignedDuration, Timestamp};
-use rc_crypto::{Signer, certificate::Certificate, keys::PrivateKey};
+use rc_crypto::{Signer, certificate, keys::PrivateKey};
 use rcgen::{
     CertificateParams, CertificateRevocationListParams, DistinguishedName, Issuer, KeyIdMethod,
     RevokedCertParams, SerialNumber,
@@ -112,15 +112,16 @@ impl<'a> CrlBuilder<'a> {
         self
     }
 
-    /// Revoke `cert`, as of the `thisUpdate` of this CRL.
-    pub fn revoke(mut self, cert: &Certificate) -> Self {
+    /// Revoke the certificate with the serial number `serial`, as of the
+    /// `thisUpdate` of this CRL.
+    pub fn revoke_serial(mut self, serial: &certificate::SerialNumber) -> Self {
         self.revoked
-            .push(SerialNumber::from_slice(cert.serial_number().as_bytes()));
+            .push(SerialNumber::from_slice(serial.as_bytes()));
         self
     }
 
     /// Apply `mutator` to this builder, and to the resulting [`TestCrl`].
-    pub fn build_with(self, mutator: &impl CrlMutator) -> TestCrl {
+    pub fn build_with(self, mutator: &(impl CrlMutator + ?Sized)) -> TestCrl {
         mutator.complete(mutator.builder(self).build())
     }
 

@@ -150,6 +150,13 @@ where
     /// Asserts the signer certificate is allowed to sign payloads for the DC
     /// hostname specified in `endpoint`.
     ///
+    /// # Reovcations
+    ///
+    /// This call checks the revocation status of each certificate along the
+    /// chain used to verify the signature.
+    ///
+    /// An expired CRL (relative to the local clock) causes a hard failure.
+    ///
     /// # Logging
     ///
     /// This method only logs at DEBUG, it is the callers responsibility to log
@@ -160,6 +167,25 @@ where
         signature: &Signature,
         payload: &[u8],
         endpoint: &EndpointHostname,
+    ) -> Result<(), VerificationError> {
+        self.verify_at(
+            signing_cert_id,
+            signature,
+            payload,
+            endpoint,
+            UnixTime::now(),
+        )
+    }
+
+    /// As [`Self::verify()`], verifying the chain (and CRLs) are valid at
+    /// time `now`.
+    fn verify_at(
+        &self,
+        signing_cert_id: &CertId,
+        signature: &Signature,
+        payload: &[u8],
+        endpoint: &EndpointHostname,
+        now: UnixTime,
     ) -> Result<(), VerificationError> {
         let leaf = self
             .cache
@@ -182,12 +208,18 @@ where
             "unverified chain built for signature verification"
         );
 
+        // Select the CRLs issued by the certificates in the candidate chain.
+        let crls = self.revocations.crls_for_chain(&candidate_chain);
+        let crls = crls.iter().map(|v| v.crl()).collect::<Vec<_>>();
+
         // Verify the chain is valid - see `verify_chain()` for the specifics.
         let cert = match verify_chain(
             &leaf,
             &candidate_chain,
             EKUPolicy::RequireCodeSigning,
             endpoint,
+            &crls,
+            now,
         ) {
             Ok(cert) => {
                 // Success - the chain is valid and trusted for use in this
@@ -262,12 +294,15 @@ mod tests {
     use assert_matches::assert_matches;
     use proptest::prelude::*;
 
+    use jiff::{SignedDuration, Timestamp};
     use rc_x509_test_helpers::test_issuer::{
-        MissingIntermediate, TestCA, TestChain, ValidChain, arbitrary_chain,
+        CertBuilder, CrlBuilder, Identity, MissingIntermediate, TestCA, TestChain, TestCrl,
+        ValidChain, arbitrary_chain,
     };
 
     use crate::{
         chain::tests::{ChainError, InvalidChain, arbitrary_invalid_chain},
+        crl::tests::{arbitrary_deferred_invalid_crl, arbitrary_invalid_crl},
         trust_store::{cache::MemoryCertCache, tests::arbitrary_ordered_root_set},
     };
 
@@ -551,5 +586,388 @@ mod tests {
             .expect_err("invalid signature");
 
         assert_matches!(err, VerificationError::Signature(SignatureVerifyErr));
+    }
+
+    /// The payload signed in revocation tests.
+    const PAYLOAD: &[u8] = b"bananas";
+
+    /// Return the [`UntrustedCrl`] for `crl`, issued by `issuer`.
+    fn untrusted_crl(issuer: &Identity, crl: &TestCrl) -> UntrustedCrl {
+        UntrustedCrl {
+            issuer_cert_id: Vec::<u8>::from(issuer.cert().cert_id().clone()).into(),
+            crl_der: crl.as_der().to_vec().into(),
+        }
+    }
+
+    /// Initialise a [`TrustStore`] trusting [`CA`], with `certs` in the
+    /// certificate cache.
+    fn new_trust_store<'a>(
+        certs: impl IntoIterator<Item = &'a Identity>,
+    ) -> TrustStore<1, MemoryCertCache> {
+        let store = TrustStore::new([CA.root_cert()], MemoryCertCache::new(1024 * 1024));
+        store.add_certs(
+            certs
+                .into_iter()
+                .map(|v| UntrustedCert::from(v.cert().clone())),
+        );
+        store
+    }
+
+    proptest! {
+        /// A known defective CRL is never silently accepted.
+        ///
+        /// Either the defective CRL causes an error at acceptance / delivery
+        /// time, or it is accepted and causes signature verification failures.
+        #[test]
+        fn prop_defective_crl_never_applied(
+            input in prop_oneof![
+                arbitrary_invalid_crl(&CA),
+                arbitrary_deferred_invalid_crl(&CA),
+            ],
+        ) {
+            let leaf = CertBuilder::new_leaf("Revoked Leaf", input.issuer())
+                .san(DEFAULT_LEAF_SAN)
+                .build();
+
+            let store = new_trust_store([input.issuer(), &leaf]);
+
+            // Try and push the CRL to the client.
+            //
+            // Depending on the defect, this may fail now (at delivery time) or
+            // later, during signature verification.
+            let crl = input.build_revocations([leaf.cert().serial_number()]);
+            let crl_push_ret = store.add_crls(iter::once(untrusted_crl(input.issuer(), &crl)));
+
+            // Perform a signature verification attempt - the expected result
+            // depends on the outcome of the previous CRL push attempt.
+            let verify_after_crl = store.verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            );
+
+            // This CRL is invalid, therefore one of these MUST be true:
+            //
+            //   * pushing the CRL failed, or
+            //   * verifying a signature after the CRL push fails.
+            //
+            assert!(crl_push_ret.is_err() || verify_after_crl.is_err());
+        }
+    }
+
+    /// A leaf revoked by a CRL issued by the intermediate that issued it
+    /// cannot be used to verify a payload, while an unrevoked leaf can.
+    #[test]
+    fn test_crl_revoked_leaf() {
+        let chain = TestChain::build(&CA, 1, &ValidChain::default());
+        let intermediate = &chain.intermediates[0];
+
+        let store = new_trust_store([intermediate, &chain.leaf]);
+        store
+            .verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("not revoked");
+
+        // An empty CRL does not revoke the leaf.
+        let crl = CrlBuilder::new(intermediate).build();
+        store
+            .add_crls(iter::once(untrusted_crl(intermediate, &crl)))
+            .expect("valid CRL");
+
+        store
+            .verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("not revoked");
+
+        // Revoke the leaf.
+        let crl = CrlBuilder::new(intermediate)
+            .this_update(Timestamp::now() - SignedDuration::from_mins(1))
+            .revoke_serial(chain.leaf.cert().serial_number())
+            .build();
+        store
+            .add_crls(iter::once(untrusted_crl(intermediate, &crl)))
+            .expect("valid CRL");
+
+        assert_matches!(
+            store.verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now()
+            ),
+            Err(VerificationError::ChainVerify {
+                error: ChainVerifyError::CertRevoked,
+                ..
+            })
+        );
+
+        // All test certificates have the same serial number, so a leaf issued
+        // by a different intermediate is used to assert unrevoked certificates
+        // remain valid.
+        let other_chain = TestChain::build(&CA, 1, &ValidChain::default());
+        store.add_certs(
+            [&other_chain.intermediates[0], &other_chain.leaf]
+                .into_iter()
+                .map(|v| UntrustedCert::from(v.cert().clone())),
+        );
+
+        store
+            .verify_at(
+                other_chain.leaf.cert().cert_id(),
+                &other_chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("not revoked");
+    }
+
+    /// An intermediate revoked by a CRL issued by the root cannot be used to
+    /// verify a payload signed by a leaf it issued.
+    #[test]
+    fn test_crl_revoked_intermediate() {
+        let chain = TestChain::build(&CA, 1, &ValidChain::default());
+        let intermediate = &chain.intermediates[0];
+
+        let store = new_trust_store([intermediate, &chain.leaf]);
+        store
+            .verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("not revoked");
+
+        let crl = CrlBuilder::new(CA.root())
+            .revoke_serial(intermediate.cert().serial_number())
+            .build();
+
+        store
+            .add_crls(iter::once(untrusted_crl(CA.root(), &crl)))
+            .expect("valid CRL");
+
+        assert_matches!(
+            store.verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now()
+            ),
+            Err(VerificationError::ChainVerify {
+                error: ChainVerifyError::CertRevoked,
+                ..
+            })
+        );
+    }
+
+    /// An accepted CRL that has since expired causes signature verification
+    /// through the issuer to fail.
+    #[test]
+    fn test_crl_expired_after_acceptance() {
+        let chain = TestChain::build(&CA, 1, &ValidChain::default());
+        let intermediate = &chain.intermediates[0];
+
+        let store = new_trust_store([intermediate, &chain.leaf]);
+
+        let crl = CrlBuilder::new(intermediate)
+            .next_update(Timestamp::now() + SignedDuration::from_hours(1))
+            .build();
+
+        store
+            .add_crls(iter::once(untrusted_crl(intermediate, &crl)))
+            .expect("valid CRL");
+
+        store
+            .verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("CRL valid");
+
+        let later = UnixTime::since_unix_epoch(std::time::Duration::from_secs(
+            UnixTime::now().as_secs() + 2 * 60 * 60,
+        ));
+
+        assert_matches!(
+            store.verify_at(
+                chain.leaf.cert().cert_id(),
+                &chain.leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                later
+            ),
+            Err(VerificationError::ChainVerify {
+                error: ChainVerifyError::CrlExpired { .. },
+                ..
+            })
+        );
+    }
+
+    /// Only the issuer of a certificate can revoke it - a revocation of a leaf
+    /// in a CRL issued by the root (an ancestor, but not the issuer of the
+    /// leaf) is not respected, even when the CRL is accepted.
+    #[test]
+    fn test_crl_indirect_parent_revocation_not_respected() {
+        // The issuer DC intermediate:
+        let dc_intermediate = CertBuilder::new_intermediate("Intermediate", CA.root()).build();
+
+        // Issue a cert from the DC intermediate.
+        let mut leaf = CertBuilder::new_leaf("Leaf", &dc_intermediate).san(DEFAULT_LEAF_SAN);
+        leaf.set_serial_number([7]);
+        let leaf = leaf.build();
+
+        let store = new_trust_store([&dc_intermediate, &leaf]);
+
+        // Pre-check: the inputs are valid and accepted.
+        store
+            .verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("not revoked");
+
+        // Create a CRL from the root, attempting to revoke the cert issued by
+        // the DC intermediate.
+        let crl = CrlBuilder::new(CA.root())
+            .revoke_serial(leaf.cert().serial_number())
+            .build();
+        store
+            .add_crls(iter::once(untrusted_crl(CA.root(), &crl)))
+            .expect("valid CRL");
+
+        // Reverify the inputs - this should remain accepted as the root is not
+        // _authoritative_ for the leaf, so CRLs from the root are not when
+        // queried when assessing the revocation status of the leaf.
+        store
+            .verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("indirect revocation MUST NOT apply");
+
+        // However a direct revocation from the leaf's issuer does succeed:
+        let crl = CrlBuilder::new(&dc_intermediate)
+            .revoke_serial(leaf.cert().serial_number())
+            .build();
+        store
+            .add_crls(iter::once(untrusted_crl(&dc_intermediate, &crl)))
+            .expect("valid CRL");
+
+        assert_matches!(
+            store.verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            ),
+            Err(VerificationError::ChainVerify {
+                error: ChainVerifyError::CertRevoked,
+                ..
+            })
+        );
+    }
+
+    /// A certificate issued in DC A cannot be revoked by DC B (sibling
+    /// issuers). Furthermore, the CRLs are identified by cert IDs, not DNs
+    /// (they match for both DCs in the test).
+    #[test]
+    fn test_crl_indirect_sibling_revocation_not_respected() {
+        // The issuer DC intermediate:
+        let dc_a_intermediate = CertBuilder::new_intermediate("DC Intermediate", CA.root()).build();
+
+        // Issue a cert from the DC intermediate:
+        let leaf = CertBuilder::new_leaf("Leaf", &dc_a_intermediate)
+            .san(DEFAULT_LEAF_SAN)
+            .build();
+
+        // Create a DC intermediate for DC B, with the same subject name as the
+        // DC A intermediate (CRLs are matched to certificates by issuer name
+        // during revocation checking, but we pass by cert ID so we distinguish
+        // between them):
+        let dc_b_intermediate = CertBuilder::new_intermediate("DC Intermediate", CA.root()).build();
+
+        let store = new_trust_store([&dc_a_intermediate, &dc_b_intermediate, &leaf]);
+
+        // Pre-check: the inputs are valid and accepted.
+        store
+            .verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("not revoked");
+
+        // Create a CRL from DC B, attempting to revoke the cert issued by
+        // DC A:
+        let crl = CrlBuilder::new(&dc_b_intermediate)
+            .revoke_serial(leaf.cert().serial_number())
+            .build();
+        store
+            .add_crls(iter::once(untrusted_crl(&dc_b_intermediate, &crl)))
+            .expect("valid CRL");
+
+        // Reverify the inputs - this should remain accepted as DC B is not
+        // _authoritative_ for the leaf issued by DC A, so CRLs from the DC B
+        // are not when queried when assessing the revocation status of the
+        // leaf.
+        store
+            .verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            )
+            .expect("indirect revocation MUST NOT apply");
+
+        // Whereas a CRL issued by the issuer of the leaf revokes it.
+        let crl = CrlBuilder::new(&dc_a_intermediate)
+            .revoke_serial(leaf.cert().serial_number())
+            .build();
+        store
+            .add_crls(iter::once(untrusted_crl(&dc_a_intermediate, &crl)))
+            .expect("valid CRL");
+
+        assert_matches!(
+            store.verify_at(
+                leaf.cert().cert_id(),
+                &leaf.sign(PAYLOAD),
+                PAYLOAD,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+                UnixTime::now(),
+            ),
+            Err(VerificationError::ChainVerify {
+                error: ChainVerifyError::CertRevoked,
+                ..
+            })
+        );
     }
 }
