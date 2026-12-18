@@ -138,27 +138,34 @@ where
             .map(UntrustedCertBytes::parse)
             .collect::<Result<Vec<_>, _>>();
 
-        match certs {
+        let violation = match certs {
             Ok(v) => {
                 debug!(n = v.len(), "processing batched cert push");
 
-                self.verifier.add(v.into_iter());
+                match self.verifier.add(v.into_iter()) {
+                    Ok(()) => return State::from(self),
+                    Err(e) => {
+                        error!(error=%e, "duplicate cert ID in certificate push");
 
-                State::from(self)
+                        crate::codec::CertPushViolation::DuplicateCertId(
+                            e.0.as_dangerous_comparable().as_bytes().to_vec(),
+                        )
+                    }
+                }
             }
             Err(e) => {
                 error!(error=%e, "failed to parse certificate");
 
-                self.protocol_error(
-                    <Self as ServerMessageDelegate<IO, V>>::IS_HANDSHAKE_COMPLETE,
-                    reply,
-                    ProtocolError::CertPush(crate::codec::CertPushViolation::InvalidDer(
-                        e.to_string(),
-                    )),
-                )
-                .await
+                crate::codec::CertPushViolation::InvalidDer(e.to_string())
             }
-        }
+        };
+
+        self.protocol_error(
+            <Self as ServerMessageDelegate<IO, V>>::IS_HANDSHAKE_COMPLETE,
+            reply,
+            ProtocolError::CertPush(violation),
+        )
+        .await
     }
 
     /// Process a batch of (untrusted!) CRLs pushed by the server.

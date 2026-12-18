@@ -57,11 +57,12 @@ impl AttestationVerifier for MockVerifier {
             .expect("no mock values configured for verify()")
     }
 
-    fn add<U>(&self, _certs: U)
+    fn add<U>(&self, _certs: U) -> Result<(), rc_x509_trust::trust_store::DuplicateCertId>
     where
         U: Iterator<Item = rc_x509_trust::cert::UntrustedCert>,
     {
         // It does nothing!
+        Ok(())
     }
 
     fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {

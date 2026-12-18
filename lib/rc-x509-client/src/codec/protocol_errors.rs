@@ -86,6 +86,13 @@ pub enum CertPushViolation {
     /// message.
     #[error("invalid DER bytes: {0}")]
     InvalidDer(String),
+
+    /// Two pushed certificates have the same `CertId` (SKI) but different
+    /// fingerprints.
+    ///
+    /// The attached bytes are the duplicated `CertId`.
+    #[error("different certificates with the same cert ID")]
+    DuplicateCertId(Vec<u8>),
 }
 
 /// Protocol violations during dispatch request processing.
@@ -215,6 +222,9 @@ impl From<CertPushViolation> for proto::cert_push::Error {
         match v {
             CertPushViolation::InvalidDer(error_msg) => {
                 Self::InvalidDer(proto::cert_push::InvalidDer { error_msg })
+            }
+            CertPushViolation::DuplicateCertId(cert_id) => {
+                Self::DuplicateCertId(proto::cert_push::DuplicateCertId { cert_id })
             }
         }
     }

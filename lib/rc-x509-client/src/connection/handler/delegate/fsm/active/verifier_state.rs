@@ -314,7 +314,15 @@ impl DeferredVerifierState {
             certs.push(cert);
         }
 
-        verifier.add(certs.into_iter());
+        if let Err(e) = verifier.add(certs.into_iter()) {
+            error!(error=%e, "duplicate cert ID in certificate push");
+
+            return Err(Box::new(ProtocolError::CertPush(
+                crate::codec::CertPushViolation::DuplicateCertId(
+                    e.0.as_dangerous_comparable().as_bytes().to_vec(),
+                ),
+            )));
+        }
 
         if to_verify.is_empty() {
             return Ok(None);
@@ -539,7 +547,9 @@ mod tests {
     use hashbrown::HashSet;
     use proptest::{prelude::*, sample};
     use rc_crypto::certificate::Certificate;
-    use rc_x509_test_helpers::test_issuer::{TestCA, TestChain, ValidChain, arbitrary_chain};
+    use rc_x509_test_helpers::test_issuer::{
+        CertBuilder, TestCA, TestChain, ValidChain, arbitrary_chain,
+    };
     use rc_x509_trust::trust_store::{MemoryCertCache, TrustStore};
     use tokio_util::bytes::Bytes;
 
@@ -813,6 +823,48 @@ mod tests {
             *err,
             ProtocolError::CertPush(crate::codec::CertPushViolation::InvalidDer(_))
         );
+    }
+
+    /// A cert push with two different certificates that have the same cert ID
+    /// is a protocol error, in both orders.
+    #[test]
+    fn test_add_duplicate_cert_id() {
+        let signer = CertBuilder::new_leaf("Signer", CA.root())
+            .san("leaf.itsallbroken.com")
+            .build();
+
+        let mut impostor =
+            CertBuilder::new_leaf("Impostor", CA.root()).san("leaf.itsallbroken.com");
+        impostor.set_cert_id(
+            signer
+                .cert()
+                .cert_id()
+                .as_dangerous_comparable()
+                .as_bytes()
+                .to_vec(),
+        );
+        let impostor = impostor.build();
+
+        for order in [[&signer, &impostor], [&impostor, &signer]] {
+            let mut verifier = DeferredVerifierState::new(usize::MAX);
+            let trust_store = TrustStore::new([CA.root_cert()], MemoryCertCache::new(1024 * 1024));
+
+            let err = verifier
+                .add_certs(
+                    &trust_store,
+                    order
+                        .iter()
+                        .map(|v| UntrustedCertBytes::new(v.cert().as_der()))
+                        .collect(),
+                )
+                .expect_err("duplicate cert ID must be rejected");
+
+            assert_matches!(
+                *err,
+                ProtocolError::CertPush(crate::codec::CertPushViolation::DuplicateCertId(id))
+                    if id == signer.cert().cert_id().as_dangerous_comparable().as_bytes()
+            );
+        }
     }
 
     const DEFERRED_TEST_LIMIT_BYTES: usize = 256;

@@ -19,7 +19,7 @@ use rc_x509_proto_helpers::CertFuseFilter;
 use rc_x509_trust::{
     EndpointHostname,
     cert::UntrustedCert,
-    trust_store::{TrustStore, VerificationError},
+    trust_store::{DuplicateCertId, TrustStore, VerificationError},
 };
 
 use crate::{Payload, ProdSealed};
@@ -51,7 +51,12 @@ pub trait AttestationVerifier: std::fmt::Debug + Send + Sync + ProdSealed {
 
     /// Add the provided `certs` to the pool of certificates that are used to
     /// verify payload signatures.
-    fn add<U>(&self, certs: U)
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DuplicateCertId`] and adds no certificate if two of `certs`
+    /// have the same [`CertId`] and different fingerprints.
+    fn add<U>(&self, certs: U) -> Result<(), DuplicateCertId>
     where
         U: Iterator<Item = UntrustedCert>;
 
@@ -77,7 +82,7 @@ where
         T::verify(self, signing_cert_id, signature, payload, endpoint)
     }
 
-    fn add<U>(&self, certs: U)
+    fn add<U>(&self, certs: U) -> Result<(), DuplicateCertId>
     where
         U: Iterator<Item = UntrustedCert>,
     {
@@ -112,11 +117,11 @@ where
         )
     }
 
-    fn add<U>(&self, certs: U)
+    fn add<U>(&self, certs: U) -> Result<(), DuplicateCertId>
     where
         U: Iterator<Item = UntrustedCert>,
     {
-        TrustStore::add_certs(self, certs);
+        TrustStore::add_certs(self, certs)
     }
 
     fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
