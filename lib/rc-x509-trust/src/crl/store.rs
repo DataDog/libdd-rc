@@ -28,7 +28,7 @@ use crate::{
     AsLogValue,
     cert::UntrustedCert,
     chain::build_unverified_chain_for,
-    crl::{AcceptedCrl, CrlAcceptError, CrlRejectReason, UntrustedCrl},
+    crl::{AcceptedCrl, CrlAcceptError, CrlRejectReason, CrlState, UntrustedCrl},
     trust_store::{CertCache, RootSet},
 };
 
@@ -160,6 +160,16 @@ impl RevocationStore {
             .get(&issuer_cert_id.as_dangerous_comparable().into_owned())
             .map(Arc::clone)
     }
+
+    /// Return a [`CrlState`] summary of every CRL currently held.
+    pub(crate) fn state(&self) -> Vec<CrlState> {
+        self.crls
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(|v| v.state())
+            .collect()
+    }
 }
 
 /// Resolve the (untrusted) certificate identified by `issuer_cert_id`.
@@ -211,12 +221,13 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::iter;
+    use std::{iter, time::Duration};
 
     use assert_matches::assert_matches;
     use bytes::Bytes;
     use jiff::{SignedDuration, Timestamp};
     use proptest::prelude::*;
+    use rc_crypto::hash::{HashAlgo, Sha256};
     use rc_x509_test_helpers::test_issuer::{
         CertBuilder, CrlBuilder, ExpiredIntermediate, Identity, TestCA, TestChain, ValidChain,
         arbitrary_chain,
@@ -426,6 +437,56 @@ mod tests {
         let newer_der = newer.crl_der.clone();
         fixture.add_crls([newer]).expect("newer CRL");
         assert_eq!(fixture.get(issuer), Some(newer_der));
+    }
+
+    /// The CRL state reports one entry per issuer, reflecting the most recently
+    /// accepted CRL for each.
+    #[test]
+    fn test_crl_state() {
+        let chain = TestChain::build(&CA, 1, &ValidChain::default());
+        let fixture = Fixture::with_chain(&chain);
+        let intermediate = &chain.intermediates[0];
+
+        // A new store holds no CRLs, and reports an empty state.
+        assert!(fixture.store.state().is_empty());
+
+        // Generate a CRL for the root, and two CRLs for the intermediate, the
+        // second of which supersedes the first.
+        let now = Timestamp::now() - SignedDuration::from_hours(1);
+        let root_crl = valid_crl_at_timestamp(&chain.root, now);
+        let intermediate_1 = valid_crl_at_timestamp(intermediate, now);
+        let intermediate_2 =
+            valid_crl_at_timestamp(intermediate, now + SignedDuration::from_mins(1));
+
+        // Push the root CRL and the first intermediate CRL in one push:
+        fixture
+            .add_crls([root_crl.clone(), intermediate_1])
+            .expect("valid CRLs");
+
+        // Now UPDATE the intermediate CRL with the newer version:
+        fixture
+            .add_crls([intermediate_2.clone()])
+            .expect("newer CRL");
+
+        // Pull the reported CRL state from the trust store.
+        let got = fixture.store.state();
+
+        // The state contains exactly one entry for each issuer: the root CRL,
+        // and the newer intermediate CRL (the older CRL is not reported).
+        let want = |issuer: &Identity, crl: &UntrustedCrl, this_update: Timestamp| {
+            CrlState::new(
+                issuer.cert().cert_id().clone(),
+                Sha256::hash(&crl.crl_der),
+                UnixTime::since_unix_epoch(Duration::from_secs(this_update.as_second() as u64)),
+            )
+        };
+        assert!(got.contains(&want(&chain.root, &root_crl, now)));
+        assert!(got.contains(&want(
+            intermediate,
+            &intermediate_2,
+            now + SignedDuration::from_mins(1)
+        )));
+        assert_eq!(got.len(), 2);
     }
 
     /// When an issuer appears more than once in a batch, the last CRL is used.

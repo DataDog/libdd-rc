@@ -86,6 +86,7 @@ where
             &self.state.app_info,
             &self.instance_state,
             self.verifier.cert_cache_filter(),
+            self.verifier.crl_state(),
         );
         retry_send(reply, hello, &self.stop).await;
 

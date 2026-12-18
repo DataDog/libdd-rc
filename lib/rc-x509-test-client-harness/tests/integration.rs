@@ -103,7 +103,7 @@ async fn test_handshake() {
             // A filter describing the (empty) certificate cache is provided.
             assert!(cert_cache_filter.is_some());
 
-            // No CRLs are reported yet.
+            // The client holds no CRLs.
             assert!(crls.is_empty());
 
             (client_nonce, version_info)

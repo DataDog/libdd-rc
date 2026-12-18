@@ -19,6 +19,7 @@ use rc_x509_proto_helpers::CertFuseFilter;
 use rc_x509_trust::{
     EndpointHostname,
     cert::UntrustedCert,
+    crl::CrlState,
     trust_store::{TrustStore, VerificationError},
 };
 
@@ -61,6 +62,10 @@ pub trait AttestationVerifier: std::fmt::Debug + Send + Sync + ProdSealed {
     /// Returns [`None`] if the filter cannot be constructed, or if this
     /// verifier holds no certificate cache.
     fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>>;
+
+    /// Return a [`CrlState`] summary of every CRL currently held by this
+    /// verifier.
+    fn crl_state(&self) -> Vec<CrlState>;
 }
 
 impl<T> AttestationVerifier for Arc<T>
@@ -86,6 +91,10 @@ where
 
     fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         T::cert_cache_filter(self)
+    }
+
+    fn crl_state(&self) -> Vec<CrlState> {
+        T::crl_state(self)
     }
 }
 
@@ -121,6 +130,10 @@ where
 
     fn cert_cache_filter(&self) -> Option<Arc<CertFuseFilter>> {
         TrustStore::cert_cache_filter(self)
+    }
+
+    fn crl_state(&self) -> Vec<CrlState> {
+        TrustStore::crl_state(self)
     }
 }
 

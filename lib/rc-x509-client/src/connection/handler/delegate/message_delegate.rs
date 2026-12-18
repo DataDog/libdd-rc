@@ -123,7 +123,7 @@ mod tests {
     use futures::FutureExt;
     use proptest::prelude::*;
     use rc_crypto::connection_id::{ConnectionId, IdNonce, UntrustedConnectionId};
-    use rc_x509_trust::cert::UntrustedCertBytes;
+    use rc_x509_trust::{cert::UntrustedCertBytes, crl::CrlState};
     use tokio_util::bytes::Bytes;
 
     use crate::{
@@ -145,6 +145,7 @@ mod tests {
         entrypoint::DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         host_metadata::HostMetadata,
         mocks::{io::new_io_pair, mock_endpoint_hostname},
+        tests::arbitrary_crl_states,
     };
 
     use super::*;
@@ -289,7 +290,7 @@ mod tests {
                 // The mock verifier holds no certificate cache.
                 assert!(cert_cache_filter.is_none());
 
-                // No CRLs are reported yet.
+                // The mock verifier holds no CRLs.
                 assert!(crls.is_empty());
 
                 client_nonce
@@ -400,6 +401,17 @@ mod tests {
     }
 
     proptest! {
+        /// The CRL state held by the verifier is reported in the
+        /// `ClientHello`.
+        #[test]
+        fn prop_crl_state_in_hello(crls in arbitrary_crl_states()) {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(prop_crl_state_in_hello_body(crls));
+        }
+
         /// Assert that a message that causes a deserialisation error causes the
         /// client to report a protocol error and refuse subsequent messages,
         /// even once the handshake has completed.
@@ -521,6 +533,30 @@ mod tests {
                 .unwrap()
                 .block_on(prop_handshake_connection_id_rejected_body(server_nonce, proposed_id, post_error_msg));
         }
+    }
+
+    async fn prop_crl_state_in_hello_body(crls: Vec<CrlState>) {
+        let (dispatch_publish, _dispatch_stream, _dispatch_responder) =
+            new_dispatcher_interconnect();
+        let d = MessageDelegate::new(
+            CancellationToken::default(),
+            Arc::new(InstanceState::default()),
+            dispatch_publish,
+            AppInfo::new("bananas", "1.0.0"),
+            mock_endpoint_hostname(),
+            MockVerifier::default().with_crl_state(crls.clone()),
+            DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
+        );
+
+        let (mut client, mut server) = new_io_pair();
+
+        d.send_hello(&mut client).await;
+
+        let got = assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::ClientHello { crls, .. }) => crls
+        );
+        assert_eq!(got, crls);
     }
 
     async fn prop_deserialisation_error_rejects_messages_body(msg: ServerToClient) {
