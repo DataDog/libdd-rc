@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use rc_crypto::{Signature, certificate::id::CertId, keys::SignatureVerifyErr};
 use rc_x509_proto_helpers::CertFuseFilter;
@@ -68,6 +68,15 @@ pub enum VerificationError {
     Signature(#[from] SignatureVerifyErr),
 }
 
+/// Two certificates passed to one [`TrustStore::add_certs()`] call have the
+/// same [`CertId`] (SKI) but different fingerprints.
+///
+/// The cache holds one certificate for each [`CertId`]. Keeping either one would
+/// make the verdict depend on the order of the certificates.
+#[derive(Debug, Error)]
+#[error("different certificates with the same cert ID: {0}")]
+pub struct DuplicateCertId(pub CertId);
+
 /// A [`TrustStore`] provides payload signature verification using a cache of
 /// known, but untrusted, local X509 certificates.
 #[derive(Debug)]
@@ -99,10 +108,37 @@ where
     /// to the certificate cache.
     ///
     /// Calling this method requires locking the cache.
-    pub fn add_certs<U>(&self, certs: U)
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DuplicateCertId`] and adds no certificate if two of `certs`
+    /// have the same [`CertId`] and different fingerprints. The same
+    /// certificate sent more than once is accepted.
+    ///
+    /// The check covers one call only. A certificate in a later call replaces
+    /// a cached certificate with the same [`CertId`].
+    pub fn add_certs<U>(&self, certs: U) -> Result<(), DuplicateCertId>
     where
         U: Iterator<Item = UntrustedCert>,
     {
+        let certs = certs.collect::<Vec<_>>();
+
+        #[allow(clippy::mutable_key_type)] // string repr only
+        let mut seen = HashMap::with_capacity(certs.len());
+        for cert in &certs {
+            let cert_id = cert.cert_id().as_dangerous_comparable();
+            match seen.insert(cert_id, cert.fingerprint()) {
+                Some(fingerprint) if fingerprint != cert.fingerprint() => {
+                    debug!(
+                        cert = cert.as_log_value(),
+                        "different certificates with the same cert ID"
+                    );
+                    return Err(DuplicateCertId(cert.cert_id().to_owned()));
+                }
+                _ => {}
+            }
+        }
+
         for cert in certs {
             debug!(
                 cert = cert.as_log_value(),
@@ -111,6 +147,8 @@ where
 
             self.cache.insert(cert);
         }
+
+        Ok(())
     }
 
     /// Construct a [`CertFuseFilter`] summarising the certificates currently
@@ -258,7 +296,7 @@ mod tests {
     use proptest::prelude::*;
 
     use rc_x509_test_helpers::test_issuer::{
-        MissingIntermediate, TestCA, TestChain, ValidChain, arbitrary_chain,
+        CertBuilder, MissingIntermediate, TestCA, TestChain, ValidChain, arbitrary_chain,
     };
 
     use crate::{
@@ -373,19 +411,95 @@ mod tests {
         }
     }
 
+    /// Two sent certificates with the same cert ID (SKI) and different
+    /// fingerprints must be rejected in both orders, rather than the later
+    /// certificate silently replacing the earlier one.
+    #[test]
+    fn test_duplicate_cert_id_rejected_in_both_orders() {
+        let data = b"payload";
+
+        let signer = CertBuilder::new_leaf("Signer", CA.root())
+            .san(DEFAULT_LEAF_SAN)
+            .build();
+
+        // A different key and certificate that claims the signer's cert ID.
+        let mut impostor = CertBuilder::new_leaf("Impostor", CA.root()).san(DEFAULT_LEAF_SAN);
+        impostor.set_cert_id(
+            signer
+                .cert()
+                .cert_id()
+                .as_dangerous_comparable()
+                .as_bytes()
+                .to_vec(),
+        );
+        let impostor = impostor.build();
+        assert_ne!(signer.cert().fingerprint(), impostor.cert().fingerprint());
+
+        let signature = signer.sign(data);
+        let endpoint = EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap();
+
+        for order in [[&signer, &impostor], [&impostor, &signer]] {
+            let store = TrustStore::new([CA.root_cert()], MemoryCertCache::new(1024 * 1024));
+
+            let err = store
+                .add_certs(order.iter().map(|v| UntrustedCert::from(v.cert().clone())))
+                .expect_err("duplicate cert ID must be rejected");
+            assert_eq!(
+                err.0.as_dangerous_comparable(),
+                signer.cert().cert_id().as_dangerous_comparable()
+            );
+
+            // No certificate of the rejected call is cached.
+            assert_matches!(
+                store.verify(signer.cert().cert_id(), &signature, data, &endpoint),
+                Err(VerificationError::MissingLeafCert(_))
+            );
+        }
+    }
+
+    /// The same certificate sent twice is accepted.
+    #[test]
+    fn test_identical_duplicate_cert_accepted() {
+        let data = b"payload";
+
+        let signer = CertBuilder::new_leaf("Signer", CA.root())
+            .san(DEFAULT_LEAF_SAN)
+            .build();
+
+        let store = TrustStore::new([CA.root_cert()], MemoryCertCache::new(1024 * 1024));
+        store
+            .add_certs(
+                [&signer, &signer]
+                    .iter()
+                    .map(|v| UntrustedCert::from(v.cert().clone())),
+            )
+            .expect("identical duplicate must be added");
+
+        store
+            .verify(
+                signer.cert().cert_id(),
+                &signer.sign(data),
+                data,
+                &EndpointHostname::try_from(DEFAULT_LEAF_SAN.to_owned()).unwrap(),
+            )
+            .expect("identical duplicate must be accepted");
+    }
+
     fn test_prop_verify(roots: RootSet<2>, chain: TestChain, data: &[u8]) {
         let cache = MemoryCertCache::new(1024 * 1024);
         let store = TrustStore::new(roots.into_array(), cache);
 
         // Populate the trust store with all the intermediates & leaf
         // certificate.
-        store.add_certs(
-            chain
-                .intermediates
-                .iter()
-                .chain(iter::once(&chain.leaf))
-                .map(|v| UntrustedCert::from(v.cert().clone())),
-        );
+        store
+            .add_certs(
+                chain
+                    .intermediates
+                    .iter()
+                    .chain(iter::once(&chain.leaf))
+                    .map(|v| UntrustedCert::from(v.cert().clone())),
+            )
+            .expect("unique cert IDs");
 
         // Generate a valid signature for the random payload data.
         let signature = chain.leaf.sign(data);
@@ -407,13 +521,15 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate.
-        store.add_certs(
-            chain
-                .intermediates
-                .iter()
-                .chain(iter::once(&chain.leaf))
-                .map(|v| UntrustedCert::from(v.cert().clone())),
-        );
+        store
+            .add_certs(
+                chain
+                    .intermediates
+                    .iter()
+                    .chain(iter::once(&chain.leaf))
+                    .map(|v| UntrustedCert::from(v.cert().clone())),
+            )
+            .expect("unique cert IDs");
 
         // verify!
         let err = store
@@ -472,13 +588,15 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate, if included.
-        store.add_certs(
-            chain
-                .intermediates
-                .iter()
-                .chain(maybe_leaf)
-                .map(|v| UntrustedCert::from(v.cert().clone())),
-        );
+        store
+            .add_certs(
+                chain
+                    .intermediates
+                    .iter()
+                    .chain(maybe_leaf)
+                    .map(|v| UntrustedCert::from(v.cert().clone())),
+            )
+            .expect("unique cert IDs");
 
         // verify!
         let err = store
@@ -527,13 +645,15 @@ mod tests {
 
         // Populate the trust store with all the intermediates & leaf
         // certificate.
-        store.add_certs(
-            chain
-                .intermediates
-                .iter()
-                .chain(iter::once(&chain.leaf))
-                .map(|v| UntrustedCert::from(v.cert().clone())),
-        );
+        store
+            .add_certs(
+                chain
+                    .intermediates
+                    .iter()
+                    .chain(iter::once(&chain.leaf))
+                    .map(|v| UntrustedCert::from(v.cert().clone())),
+            )
+            .expect("unique cert IDs");
 
         // verify!
         let err = store

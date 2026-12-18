@@ -56,8 +56,16 @@ message ClientProtocolError {
       string error_msg = 1;
     }
 
+    // Two certificates in the same push have the same cert ID (SKI) but
+    // different fingerprints.
+    message DuplicateCertId {
+      // The duplicated cert ID.
+      bytes cert_id = 1;
+    }
+
     oneof error {
       InvalidDer invalid_der = 1;
+      DuplicateCertId duplicate_cert_id = 2;
     }
   }
 

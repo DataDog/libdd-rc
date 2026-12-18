@@ -197,11 +197,11 @@ impl AttestationVerifier for FuzzVerifier {
         }
     }
 
-    fn add<U>(&self, certs: U)
+    fn add<U>(&self, certs: U) -> Result<(), rc_x509_trust::trust_store::DuplicateCertId>
     where
         U: Iterator<Item = UntrustedCert>,
     {
-        self.0.add(certs);
+        self.0.add(certs)
     }
 
     fn cert_cache_filter(&self) -> Option<std::sync::Arc<rc_x509_proto_helpers::CertFuseFilter>> {
