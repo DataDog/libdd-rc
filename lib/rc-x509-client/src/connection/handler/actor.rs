@@ -417,13 +417,13 @@ mod tests {
                 .expect("connection open");
         }
 
-        /// Assert the client has sent nothing once every task is idle.
+        /// Assert the client sends nothing over `duration`.
         ///
         /// Tests using this run with the clock paused, which only advances
         /// once every task is idle, so the sleep returns after the actor has
         /// handled everything it was given.
-        async fn assert_nothing_sent(&mut self) {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+        async fn assert_nothing_sent_for(&mut self, duration: Duration) {
+            tokio::time::sleep(duration).await;
             assert_matches!(self.server.try_recv(), None);
         }
 
@@ -454,7 +454,7 @@ mod tests {
         host_metadata.set_tags(["env:prod"]);
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
         actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(["env:prod", "app:web"]);
         assert_eq!(actor.recv_metadata_update().await, ["app:web", "env:prod"]);
@@ -471,11 +471,11 @@ mod tests {
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
 
         host_metadata.set_tags(["env:staging"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         actor.ack_hello(&client_nonce).await;
         assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         actor.stop().await;
     }
@@ -489,10 +489,10 @@ mod tests {
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
 
         host_metadata.set_tags(["env:staging"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
         host_metadata.set_tags(["env:prod"]);
         actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         actor.stop().await;
     }
@@ -505,15 +505,15 @@ mod tests {
         host_metadata.set_tags(["env:prod"]);
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
         actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(&[] as &[&str]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         // The backend still has the original tags, so setting them again is
         // no change to report either.
         host_metadata.set_tags(["env:prod"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         actor.stop().await;
     }
@@ -526,27 +526,27 @@ mod tests {
         host_metadata.set_tags(["env:prod"]);
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
         actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(["env:staging"]);
         assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
         let sent_at = Instant::now();
 
         host_metadata.set_tags(["env:dev"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
         host_metadata.set_tags(["env:qa"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         // Just before the interval ends, nothing has been sent yet.
-        tokio::time::advance(
-            MIN_METADATA_UPDATE_INTERVAL - sent_at.elapsed() - Duration::from_millis(1),
-        )
-        .await;
-        assert_matches!(actor.server.try_recv(), None);
+        actor
+            .assert_nothing_sent_for(
+                MIN_METADATA_UPDATE_INTERVAL - sent_at.elapsed() - Duration::from_millis(1),
+            )
+            .await;
 
         tokio::time::advance(Duration::from_millis(1)).await;
         assert_eq!(actor.recv_metadata_update().await, ["env:qa"]);
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         actor.stop().await;
     }
@@ -559,15 +559,16 @@ mod tests {
         host_metadata.set_tags(["env:prod"]);
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
         actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(["env:staging"]);
         assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
 
         host_metadata.set_tags(["env:dev"]);
         host_metadata.set_tags(["env:staging"]);
-        tokio::time::advance(MIN_METADATA_UPDATE_INTERVAL).await;
-        actor.assert_nothing_sent().await;
+        actor
+            .assert_nothing_sent_for(MIN_METADATA_UPDATE_INTERVAL + Duration::from_secs(1))
+            .await;
 
         actor.stop().await;
     }
@@ -580,7 +581,7 @@ mod tests {
         host_metadata.set_tags(["env:prod"]);
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
         actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent().await;
+        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(["env:staging"]);
         assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
