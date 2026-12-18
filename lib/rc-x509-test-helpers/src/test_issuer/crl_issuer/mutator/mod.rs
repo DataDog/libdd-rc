@@ -18,6 +18,7 @@
 mod expired;
 mod forged_signature;
 mod future_valid;
+mod indirect;
 mod mismatched_issuer_name;
 mod mismatched_signature_algorithm;
 mod modified_signature;
@@ -30,6 +31,7 @@ mod valid;
 pub use expired::*;
 pub use forged_signature::*;
 pub use future_valid::*;
+pub use indirect::*;
 pub use mismatched_issuer_name::*;
 pub use mismatched_signature_algorithm::*;
 pub use modified_signature::*;

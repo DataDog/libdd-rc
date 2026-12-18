@@ -19,7 +19,8 @@ use rc_crypto::{Signature, certificate::id::CertId};
 use rustls_pki_types::UnixTime;
 use webpki::{BorrowedCertRevocationList, CertRevocationList};
 use x509_parser::{
-    oid_registry::OID_SIG_ECDSA_WITH_SHA256, parse_x509_crl, time::ASN1Time,
+    extensions::ParsedExtension, oid_registry::OID_SIG_ECDSA_WITH_SHA256, parse_x509_crl,
+    revocation_list::CertificateRevocationList as X509Crl, time::ASN1Time,
     x509::AlgorithmIdentifier,
 };
 
@@ -63,6 +64,12 @@ impl AcceptedCrl {
         let (rem, crl) = parse_x509_crl(&der).map_err(|e| CrlRejectReason::Malformed(e.into()))?;
         if !rem.is_empty() {
             return Err(CrlRejectReason::TrailingData);
+        }
+
+        // Only the issuer of a certificate can revoke it - indirect CRLs MUST
+        // NOT be accepted.
+        if is_indirect(&crl) {
+            return Err(CrlRejectReason::IndirectCrl);
         }
 
         // The CRL MUST also be acceptable to the CRL implementation used for
@@ -173,6 +180,18 @@ fn is_allowed_algorithm(
     tbs_alg == outer_alg && outer_alg.algorithm == OID_SIG_ECDSA_WITH_SHA256
 }
 
+/// Returns true if `crl` is an indirect CRL (RFC 5280 section 5.2.5), which
+/// is identified by the `indirectCRL` bit in the Issuing Distribution Point
+/// extension.
+fn is_indirect(crl: &X509Crl<'_>) -> bool {
+    crl.extensions().iter().any(|ext| {
+        matches!(
+            ext.parsed_extension(),
+            ParsedExtension::IssuingDistributionPoint(idp) if idp.indirect_crl
+        )
+    })
+}
+
 /// Convert `t` to a [`UnixTime`], clamping times before the UNIX epoch to the
 /// epoch.
 fn to_unix_time(t: ASN1Time) -> UnixTime {
@@ -189,8 +208,8 @@ pub(super) mod tests {
     use proptest::prelude::*;
     use rc_x509_test_helpers::test_issuer::{
         CertBuilder, CrlBuilder, DefectiveCrl, ExpiredCrl, ForgedSignatureCrl, FutureValidCrl,
-        Identity, MismatchedIssuerNameCrl, MismatchedSignatureAlgorithmCrl, ModifiedSignatureCrl,
-        PaddedSignatureCrl, TestCA, TestCrl, TrailingDataCrl, TruncatedCrl,
+        Identity, IndirectCrl, MismatchedIssuerNameCrl, MismatchedSignatureAlgorithmCrl,
+        ModifiedSignatureCrl, PaddedSignatureCrl, TestCA, TestCrl, TrailingDataCrl, TruncatedCrl,
         UnsupportedSignatureAlgorithmCrl, ValidCrl, unknown_critical_extension,
     };
     use rcgen::{KeyUsagePurpose, date_time_ymd};
@@ -239,6 +258,12 @@ pub(super) mod tests {
                 arbitrary_issuer(),
                 FutureValidCrl,
                 |got| assert_matches!(got, CrlRejectReason::NotYetValid { .. })
+            ),
+            DefectiveCrl::rejected(
+                "Indirect",
+                arbitrary_issuer(),
+                IndirectCrl,
+                |got| assert_matches!(got, CrlRejectReason::IndirectCrl)
             ),
             DefectiveCrl::rejected(
                 "MismatchedIssuerName",

@@ -65,6 +65,11 @@ pub enum CrlRejectReason {
     #[error("CRL DER contains trailing data")]
     TrailingData,
 
+    /// The CRL is an indirect CRL (RFC 5280 section 5.2.5), which may revoke
+    /// certificates issued by a CA other than the CRL issuer.
+    #[error("indirect CRLs are not supported")]
+    IndirectCrl,
+
     /// The CRL is not acceptable to the CRL implementation used to check
     /// revocations during signature verification.
     #[error("unsupported CRL: {0}")]

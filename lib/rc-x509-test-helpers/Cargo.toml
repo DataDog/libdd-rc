@@ -30,6 +30,7 @@ rc-crypto = { workspace = true, optional = true }
 rc-x509-roots = { workspace = true, optional = true }
 rcgen = { version = "0.14", default-features = false, optional = true }
 time = { version = "0.3", optional = true }
+x509-cert = { version = "0.3", default-features = false, optional = true }
 
 [features]
 # NOTE: deliberately no `default` feature selecting a crypto backend - rc-crypto
@@ -42,6 +43,7 @@ test-issuer = [
 	"dep:rc-x509-roots",
 	"dep:rcgen",
 	"dep:time",
+	"dep:x509-cert",
 ]
 
 # Backend selection, forwarded only when "test-issuer" pulled the deps in - the
