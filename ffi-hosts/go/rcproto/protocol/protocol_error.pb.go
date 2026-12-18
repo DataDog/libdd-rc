@@ -42,6 +42,7 @@ type ClientProtocolError struct {
 	//	*ClientProtocolError_Handshake_
 	//	*ClientProtocolError_Dispatch_
 	//	*ClientProtocolError_CertPush_
+	//	*ClientProtocolError_CrlPush_
 	Error isClientProtocolError_Error `protobuf_oneof:"error"`
 	// True if the client believes the handshake has completed successfully
 	// prior to raising this error.
@@ -123,6 +124,15 @@ func (x *ClientProtocolError) GetCertPush() *ClientProtocolError_CertPush {
 	return nil
 }
 
+func (x *ClientProtocolError) GetCrlPush() *ClientProtocolError_CrlPush {
+	if x != nil {
+		if x, ok := x.Error.(*ClientProtocolError_CrlPush_); ok {
+			return x.CrlPush
+		}
+	}
+	return nil
+}
+
 func (x *ClientProtocolError) GetIsHandshakeComplete() bool {
 	if x != nil {
 		return x.IsHandshakeComplete
@@ -150,6 +160,10 @@ type ClientProtocolError_CertPush_ struct {
 	CertPush *ClientProtocolError_CertPush `protobuf:"bytes,4,opt,name=cert_push,json=certPush,proto3,oneof"`
 }
 
+type ClientProtocolError_CrlPush_ struct {
+	CrlPush *ClientProtocolError_CrlPush `protobuf:"bytes,6,opt,name=crl_push,json=crlPush,proto3,oneof"`
+}
+
 func (*ClientProtocolError_DeserialisationFailed_) isClientProtocolError_Error() {}
 
 func (*ClientProtocolError_Handshake_) isClientProtocolError_Error() {}
@@ -157,6 +171,8 @@ func (*ClientProtocolError_Handshake_) isClientProtocolError_Error() {}
 func (*ClientProtocolError_Dispatch_) isClientProtocolError_Error() {}
 
 func (*ClientProtocolError_CertPush_) isClientProtocolError_Error() {}
+
+func (*ClientProtocolError_CrlPush_) isClientProtocolError_Error() {}
 
 // The protobuf wire representation could not be deserialised.
 //
@@ -374,6 +390,93 @@ type ClientProtocolError_CertPush_InvalidDer_ struct {
 
 func (*ClientProtocolError_CertPush_InvalidDer_) isClientProtocolError_CertPush_Error() {}
 
+// A CRL push violated the CRL acceptance criteria (see `CrlPush`), and no
+// CRLs in the push were applied.
+type ClientProtocolError_CrlPush struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// This MUST map 1-to-1 with the `CrlAcceptError` variants in the client,
+	// which are the source of truth.
+	//
+	// Types that are valid to be assigned to Error:
+	//
+	//	*ClientProtocolError_CrlPush_InvalidIssuerCertId_
+	//	*ClientProtocolError_CrlPush_Rejected_
+	Error         isClientProtocolError_CrlPush_Error `protobuf_oneof:"error"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush) Reset() {
+	*x = ClientProtocolError_CrlPush{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3}
+}
+
+func (x *ClientProtocolError_CrlPush) GetError() isClientProtocolError_CrlPush_Error {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush) GetInvalidIssuerCertId() *ClientProtocolError_CrlPush_InvalidIssuerCertId {
+	if x != nil {
+		if x, ok := x.Error.(*ClientProtocolError_CrlPush_InvalidIssuerCertId_); ok {
+			return x.InvalidIssuerCertId
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush) GetRejected() *ClientProtocolError_CrlPush_Rejected {
+	if x != nil {
+		if x, ok := x.Error.(*ClientProtocolError_CrlPush_Rejected_); ok {
+			return x.Rejected
+		}
+	}
+	return nil
+}
+
+type isClientProtocolError_CrlPush_Error interface {
+	isClientProtocolError_CrlPush_Error()
+}
+
+type ClientProtocolError_CrlPush_InvalidIssuerCertId_ struct {
+	InvalidIssuerCertId *ClientProtocolError_CrlPush_InvalidIssuerCertId `protobuf:"bytes,1,opt,name=invalid_issuer_cert_id,json=invalidIssuerCertId,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_ struct {
+	Rejected *ClientProtocolError_CrlPush_Rejected `protobuf:"bytes,2,opt,name=rejected,proto3,oneof"`
+}
+
+func (*ClientProtocolError_CrlPush_InvalidIssuerCertId_) isClientProtocolError_CrlPush_Error() {}
+
+func (*ClientProtocolError_CrlPush_Rejected_) isClientProtocolError_CrlPush_Error() {}
+
 type ClientProtocolError_Dispatch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The requesting correlation ID that raised the error.
@@ -395,7 +498,7 @@ type ClientProtocolError_Dispatch struct {
 
 func (x *ClientProtocolError_Dispatch) Reset() {
 	*x = ClientProtocolError_Dispatch{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[4]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -407,7 +510,7 @@ func (x *ClientProtocolError_Dispatch) String() string {
 func (*ClientProtocolError_Dispatch) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[4]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -420,7 +523,7 @@ func (x *ClientProtocolError_Dispatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientProtocolError_Dispatch.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4}
 }
 
 func (x *ClientProtocolError_Dispatch) GetCorrelationId() uint64 {
@@ -571,7 +674,7 @@ type ClientProtocolError_Handshake_AckBeforeHello struct {
 
 func (x *ClientProtocolError_Handshake_AckBeforeHello) Reset() {
 	*x = ClientProtocolError_Handshake_AckBeforeHello{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[5]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -583,7 +686,7 @@ func (x *ClientProtocolError_Handshake_AckBeforeHello) String() string {
 func (*ClientProtocolError_Handshake_AckBeforeHello) ProtoMessage() {}
 
 func (x *ClientProtocolError_Handshake_AckBeforeHello) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[5]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -609,7 +712,7 @@ type ClientProtocolError_Handshake_DuplicateAck struct {
 
 func (x *ClientProtocolError_Handshake_DuplicateAck) Reset() {
 	*x = ClientProtocolError_Handshake_DuplicateAck{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[6]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -621,7 +724,7 @@ func (x *ClientProtocolError_Handshake_DuplicateAck) String() string {
 func (*ClientProtocolError_Handshake_DuplicateAck) ProtoMessage() {}
 
 func (x *ClientProtocolError_Handshake_DuplicateAck) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[6]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -650,7 +753,7 @@ type ClientProtocolError_Handshake_ConnectionIdRejected struct {
 
 func (x *ClientProtocolError_Handshake_ConnectionIdRejected) Reset() {
 	*x = ClientProtocolError_Handshake_ConnectionIdRejected{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[7]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -662,7 +765,7 @@ func (x *ClientProtocolError_Handshake_ConnectionIdRejected) String() string {
 func (*ClientProtocolError_Handshake_ConnectionIdRejected) ProtoMessage() {}
 
 func (x *ClientProtocolError_Handshake_ConnectionIdRejected) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[7]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -689,7 +792,7 @@ type ClientProtocolError_CertPush_InvalidDer struct {
 
 func (x *ClientProtocolError_CertPush_InvalidDer) Reset() {
 	*x = ClientProtocolError_CertPush_InvalidDer{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[8]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -701,7 +804,7 @@ func (x *ClientProtocolError_CertPush_InvalidDer) String() string {
 func (*ClientProtocolError_CertPush_InvalidDer) ProtoMessage() {}
 
 func (x *ClientProtocolError_CertPush_InvalidDer) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[8]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -724,6 +827,1091 @@ func (x *ClientProtocolError_CertPush_InvalidDer) GetErrorMsg() string {
 	return ""
 }
 
+// The issuer cert ID of a CRL is not a valid cert ID.
+type ClientProtocolError_CrlPush_InvalidIssuerCertId struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The issuer cert ID length that was refused by the client.
+	GotLen        uint64 `protobuf:"varint,1,opt,name=got_len,json=gotLen,proto3" json:"got_len,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_InvalidIssuerCertId) Reset() {
+	*x = ClientProtocolError_CrlPush_InvalidIssuerCertId{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_InvalidIssuerCertId) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_InvalidIssuerCertId) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_InvalidIssuerCertId) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_InvalidIssuerCertId.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_InvalidIssuerCertId) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 0}
+}
+
+func (x *ClientProtocolError_CrlPush_InvalidIssuerCertId) GetGotLen() uint64 {
+	if x != nil {
+		return x.GotLen
+	}
+	return 0
+}
+
+// A CRL violated the CRL acceptance criteria.
+type ClientProtocolError_CrlPush_Rejected struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The cert ID of the (claimed) CRL issuer.
+	IssuerCertId []byte `protobuf:"bytes,1,opt,name=issuer_cert_id,json=issuerCertId,proto3" json:"issuer_cert_id,omitempty"`
+	// The violated acceptance criteria, including criteria-specific context
+	// if appropriate.
+	//
+	// This MUST map 1-to-1 with the `CrlRejectReason` variants in the
+	// client, which are the source of truth.
+	//
+	// Types that are valid to be assigned to Reason:
+	//
+	//	*ClientProtocolError_CrlPush_Rejected_MissingIssuer_
+	//	*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_
+	//	*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner_
+	//	*ClientProtocolError_CrlPush_Rejected_Malformed_
+	//	*ClientProtocolError_CrlPush_Rejected_TrailingData_
+	//	*ClientProtocolError_CrlPush_Rejected_IndirectCrl_
+	//	*ClientProtocolError_CrlPush_Rejected_Unsupported_
+	//	*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch_
+	//	*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm_
+	//	*ClientProtocolError_CrlPush_Rejected_SignatureInvalid_
+	//	*ClientProtocolError_CrlPush_Rejected_NotYetValid_
+	//	*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate_
+	//	*ClientProtocolError_CrlPush_Rejected_Expired_
+	//	*ClientProtocolError_CrlPush_Rejected_NotNewer_
+	Reason        isClientProtocolError_CrlPush_Rejected_Reason `protobuf_oneof:"reason"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetIssuerCertId() []byte {
+	if x != nil {
+		return x.IssuerCertId
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetReason() isClientProtocolError_CrlPush_Rejected_Reason {
+	if x != nil {
+		return x.Reason
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetMissingIssuer() *ClientProtocolError_CrlPush_Rejected_MissingIssuer {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_MissingIssuer_); ok {
+			return x.MissingIssuer
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetIssuerChainBuild() *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_); ok {
+			return x.IssuerChainBuild
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetIssuerNotCrlSigner() *ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner_); ok {
+			return x.IssuerNotCrlSigner
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetMalformed() *ClientProtocolError_CrlPush_Rejected_Malformed {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_Malformed_); ok {
+			return x.Malformed
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetTrailingData() *ClientProtocolError_CrlPush_Rejected_TrailingData {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_TrailingData_); ok {
+			return x.TrailingData
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetIndirectCrl() *ClientProtocolError_CrlPush_Rejected_IndirectCrl {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_IndirectCrl_); ok {
+			return x.IndirectCrl
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetUnsupported() *ClientProtocolError_CrlPush_Rejected_Unsupported {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_Unsupported_); ok {
+			return x.Unsupported
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetIssuerNameMismatch() *ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch_); ok {
+			return x.IssuerNameMismatch
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetUnsupportedSignatureAlgorithm() *ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm_); ok {
+			return x.UnsupportedSignatureAlgorithm
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetSignatureInvalid() *ClientProtocolError_CrlPush_Rejected_SignatureInvalid {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_SignatureInvalid_); ok {
+			return x.SignatureInvalid
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetNotYetValid() *ClientProtocolError_CrlPush_Rejected_NotYetValid {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_NotYetValid_); ok {
+			return x.NotYetValid
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetMissingNextUpdate() *ClientProtocolError_CrlPush_Rejected_MissingNextUpdate {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate_); ok {
+			return x.MissingNextUpdate
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetExpired() *ClientProtocolError_CrlPush_Rejected_Expired {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_Expired_); ok {
+			return x.Expired
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected) GetNotNewer() *ClientProtocolError_CrlPush_Rejected_NotNewer {
+	if x != nil {
+		if x, ok := x.Reason.(*ClientProtocolError_CrlPush_Rejected_NotNewer_); ok {
+			return x.NotNewer
+		}
+	}
+	return nil
+}
+
+type isClientProtocolError_CrlPush_Rejected_Reason interface {
+	isClientProtocolError_CrlPush_Rejected_Reason()
+}
+
+type ClientProtocolError_CrlPush_Rejected_MissingIssuer_ struct {
+	MissingIssuer *ClientProtocolError_CrlPush_Rejected_MissingIssuer `protobuf:"bytes,2,opt,name=missing_issuer,json=missingIssuer,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ struct {
+	IssuerChainBuild *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild `protobuf:"bytes,3,opt,name=issuer_chain_build,json=issuerChainBuild,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner_ struct {
+	IssuerNotCrlSigner *ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner `protobuf:"bytes,4,opt,name=issuer_not_crl_signer,json=issuerNotCrlSigner,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_Malformed_ struct {
+	Malformed *ClientProtocolError_CrlPush_Rejected_Malformed `protobuf:"bytes,5,opt,name=malformed,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_TrailingData_ struct {
+	TrailingData *ClientProtocolError_CrlPush_Rejected_TrailingData `protobuf:"bytes,6,opt,name=trailing_data,json=trailingData,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_IndirectCrl_ struct {
+	IndirectCrl *ClientProtocolError_CrlPush_Rejected_IndirectCrl `protobuf:"bytes,7,opt,name=indirect_crl,json=indirectCrl,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_Unsupported_ struct {
+	Unsupported *ClientProtocolError_CrlPush_Rejected_Unsupported `protobuf:"bytes,8,opt,name=unsupported,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch_ struct {
+	IssuerNameMismatch *ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch `protobuf:"bytes,9,opt,name=issuer_name_mismatch,json=issuerNameMismatch,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm_ struct {
+	UnsupportedSignatureAlgorithm *ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm `protobuf:"bytes,10,opt,name=unsupported_signature_algorithm,json=unsupportedSignatureAlgorithm,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_SignatureInvalid_ struct {
+	SignatureInvalid *ClientProtocolError_CrlPush_Rejected_SignatureInvalid `protobuf:"bytes,11,opt,name=signature_invalid,json=signatureInvalid,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_NotYetValid_ struct {
+	NotYetValid *ClientProtocolError_CrlPush_Rejected_NotYetValid `protobuf:"bytes,12,opt,name=not_yet_valid,json=notYetValid,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_MissingNextUpdate_ struct {
+	MissingNextUpdate *ClientProtocolError_CrlPush_Rejected_MissingNextUpdate `protobuf:"bytes,13,opt,name=missing_next_update,json=missingNextUpdate,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_Expired_ struct {
+	Expired *ClientProtocolError_CrlPush_Rejected_Expired `protobuf:"bytes,14,opt,name=expired,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_NotNewer_ struct {
+	NotNewer *ClientProtocolError_CrlPush_Rejected_NotNewer `protobuf:"bytes,15,opt,name=not_newer,json=notNewer,proto3,oneof"`
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_MissingIssuer_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_Malformed_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_TrailingData_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IndirectCrl_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_Unsupported_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_SignatureInvalid_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_NotYetValid_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_Expired_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_NotNewer_) isClientProtocolError_CrlPush_Rejected_Reason() {
+}
+
+// The issuer certificate is not a known root, and is not in the client
+// certificate cache.
+type ClientProtocolError_CrlPush_Rejected_MissingIssuer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_MissingIssuer) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_MissingIssuer{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_MissingIssuer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_MissingIssuer) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_MissingIssuer) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_MissingIssuer.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_MissingIssuer) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 0}
+}
+
+// A chain from the issuer certificate to a known root cannot be built
+// from the client certificate cache.
+type ClientProtocolError_CrlPush_Rejected_IssuerChainBuild struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// This MUST map 1-to-1 with the `ChainBuildError` variants in the
+	// client, which are the source of truth.
+	//
+	// Types that are valid to be assigned to Error:
+	//
+	//	*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate_
+	//	*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain_
+	Error         isClientProtocolError_CrlPush_Rejected_IssuerChainBuild_Error `protobuf_oneof:"error"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_IssuerChainBuild{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_IssuerChainBuild.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 1}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) GetError() isClientProtocolError_CrlPush_Rejected_IssuerChainBuild_Error {
+	if x != nil {
+		return x.Error
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) GetMissingIntermediate() *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate {
+	if x != nil {
+		if x, ok := x.Error.(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate_); ok {
+			return x.MissingIntermediate
+		}
+	}
+	return nil
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild) GetExcessivelyLongChain() *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain {
+	if x != nil {
+		if x, ok := x.Error.(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain_); ok {
+			return x.ExcessivelyLongChain
+		}
+	}
+	return nil
+}
+
+type isClientProtocolError_CrlPush_Rejected_IssuerChainBuild_Error interface {
+	isClientProtocolError_CrlPush_Rejected_IssuerChainBuild_Error()
+}
+
+type ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate_ struct {
+	MissingIntermediate *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate `protobuf:"bytes,1,opt,name=missing_intermediate,json=missingIntermediate,proto3,oneof"`
+}
+
+type ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain_ struct {
+	ExcessivelyLongChain *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain `protobuf:"bytes,2,opt,name=excessively_long_chain,json=excessivelyLongChain,proto3,oneof"`
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate_) isClientProtocolError_CrlPush_Rejected_IssuerChainBuild_Error() {
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain_) isClientProtocolError_CrlPush_Rejected_IssuerChainBuild_Error() {
+}
+
+// The issuer certificate does not have the cRLSign key usage bit set.
+type ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 2}
+}
+
+// The CRL DER cannot be parsed.
+type ClientProtocolError_CrlPush_Rejected_Malformed struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The error string generated by the client CRL parser, describing
+	// precisely the cause.
+	ErrorMsg      string `protobuf:"bytes,1,opt,name=error_msg,json=errorMsg,proto3" json:"error_msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Malformed) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_Malformed{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Malformed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_Malformed) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Malformed) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_Malformed.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_Malformed) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 3}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Malformed) GetErrorMsg() string {
+	if x != nil {
+		return x.ErrorMsg
+	}
+	return ""
+}
+
+// The CRL DER is followed by trailing bytes.
+type ClientProtocolError_CrlPush_Rejected_TrailingData struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_TrailingData) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_TrailingData{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_TrailingData) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_TrailingData) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_TrailingData) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_TrailingData.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_TrailingData) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 4}
+}
+
+// The CRL is an indirect CRL (RFC 5280 section 5.2.5), which is not
+// supported by the client.
+type ClientProtocolError_CrlPush_Rejected_IndirectCrl struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IndirectCrl) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_IndirectCrl{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IndirectCrl) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IndirectCrl) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IndirectCrl) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_IndirectCrl.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_IndirectCrl) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 5}
+}
+
+// The CRL is not acceptable to the CRL implementation used by the client
+// to check revocations.
+type ClientProtocolError_CrlPush_Rejected_Unsupported struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The error string generated by the client CRL implementation,
+	// describing the unsupported input.
+	ErrorMsg      string `protobuf:"bytes,1,opt,name=error_msg,json=errorMsg,proto3" json:"error_msg,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Unsupported) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_Unsupported{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Unsupported) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_Unsupported) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Unsupported) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_Unsupported.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_Unsupported) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 6}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Unsupported) GetErrorMsg() string {
+	if x != nil {
+		return x.ErrorMsg
+	}
+	return ""
+}
+
+// The issuer name in the CRL does not match the subject name of the
+// issuer certificate.
+type ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 7}
+}
+
+// The CRL is signed using an algorithm that is not accepted by the
+// client.
+type ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 8}
+}
+
+// The CRL signature does not verify under the issuer public key.
+type ClientProtocolError_CrlPush_Rejected_SignatureInvalid struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_SignatureInvalid) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_SignatureInvalid{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_SignatureInvalid) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_SignatureInvalid) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_SignatureInvalid) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_SignatureInvalid.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_SignatureInvalid) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 9}
+}
+
+// The CRL thisUpdate is later than the local client clock.
+type ClientProtocolError_CrlPush_Rejected_NotYetValid struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The current client clock, as seconds since the unix epoch.
+	Current uint64 `protobuf:"varint,1,opt,name=current,proto3" json:"current,omitempty"`
+	// The CRL thisUpdate, as seconds since the unix epoch.
+	ThisUpdate    uint64 `protobuf:"varint,2,opt,name=this_update,json=thisUpdate,proto3" json:"this_update,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotYetValid) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_NotYetValid{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotYetValid) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_NotYetValid) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotYetValid) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_NotYetValid.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_NotYetValid) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 10}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotYetValid) GetCurrent() uint64 {
+	if x != nil {
+		return x.Current
+	}
+	return 0
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotYetValid) GetThisUpdate() uint64 {
+	if x != nil {
+		return x.ThisUpdate
+	}
+	return 0
+}
+
+// The CRL does not contain a nextUpdate value.
+type ClientProtocolError_CrlPush_Rejected_MissingNextUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_MissingNextUpdate) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_MissingNextUpdate{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_MissingNextUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_MissingNextUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_MissingNextUpdate.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 11}
+}
+
+// The CRL nextUpdate is less than or equal to the local client clock.
+type ClientProtocolError_CrlPush_Rejected_Expired struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The current client clock, as seconds since the unix epoch.
+	Current uint64 `protobuf:"varint,1,opt,name=current,proto3" json:"current,omitempty"`
+	// The CRL nextUpdate, as seconds since the unix epoch.
+	NextUpdate    uint64 `protobuf:"varint,2,opt,name=next_update,json=nextUpdate,proto3" json:"next_update,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Expired) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_Expired{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Expired) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_Expired) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Expired) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_Expired.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_Expired) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 12}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Expired) GetCurrent() uint64 {
+	if x != nil {
+		return x.Current
+	}
+	return 0
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_Expired) GetNextUpdate() uint64 {
+	if x != nil {
+		return x.NextUpdate
+	}
+	return 0
+}
+
+// The CRL is not newer than the CRL already held by the client for this
+// issuer, and is not byte-identical to it.
+type ClientProtocolError_CrlPush_Rejected_NotNewer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The thisUpdate of the CRL already held, as seconds since the unix
+	// epoch.
+	ExistingThisUpdate uint64 `protobuf:"varint,1,opt,name=existing_this_update,json=existingThisUpdate,proto3" json:"existing_this_update,omitempty"`
+	// The thisUpdate of the rejected CRL, as seconds since the unix epoch.
+	ThisUpdate    uint64 `protobuf:"varint,2,opt,name=this_update,json=thisUpdate,proto3" json:"this_update,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotNewer) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_NotNewer{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotNewer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_NotNewer) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotNewer) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_NotNewer.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_NotNewer) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 13}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotNewer) GetExistingThisUpdate() uint64 {
+	if x != nil {
+		return x.ExistingThisUpdate
+	}
+	return 0
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_NotNewer) GetThisUpdate() uint64 {
+	if x != nil {
+		return x.ThisUpdate
+	}
+	return 0
+}
+
+// An intermediate certificate necessary to build the chain is not in
+// the client certificate cache.
+type ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The `CertId` of the missing intermediate certificate.
+	CertId        []byte `protobuf:"bytes,1,opt,name=cert_id,json=certId,proto3" json:"cert_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 1, 0}
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate) GetCertId() []byte {
+	if x != nil {
+		return x.CertId
+	}
+	return nil
+}
+
+// The chain to the issuer exceeds the maximum length limit.
+type ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain) Reset() {
+	*x = ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain{}
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain) ProtoMessage() {}
+
+func (x *ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain) ProtoReflect() protoreflect.Message {
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain.ProtoReflect.Descriptor instead.
+func (*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain) Descriptor() ([]byte, []int) {
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1, 1, 1}
+}
+
 // A dispatch request arrived to the client before the handshake completed.
 //
 // This is suspicious, because the dispatch request requires the connection ID
@@ -736,7 +1924,7 @@ type ClientProtocolError_Dispatch_BeforeHandshake struct {
 
 func (x *ClientProtocolError_Dispatch_BeforeHandshake) Reset() {
 	*x = ClientProtocolError_Dispatch_BeforeHandshake{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[9]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -748,7 +1936,7 @@ func (x *ClientProtocolError_Dispatch_BeforeHandshake) String() string {
 func (*ClientProtocolError_Dispatch_BeforeHandshake) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_BeforeHandshake) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[9]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -761,7 +1949,7 @@ func (x *ClientProtocolError_Dispatch_BeforeHandshake) ProtoReflect() protorefle
 
 // Deprecated: Use ClientProtocolError_Dispatch_BeforeHandshake.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_BeforeHandshake) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 0}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 0}
 }
 
 // A dispatch request arrived with no signature attached.
@@ -773,7 +1961,7 @@ type ClientProtocolError_Dispatch_MissingSignature struct {
 
 func (x *ClientProtocolError_Dispatch_MissingSignature) Reset() {
 	*x = ClientProtocolError_Dispatch_MissingSignature{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[10]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -785,7 +1973,7 @@ func (x *ClientProtocolError_Dispatch_MissingSignature) String() string {
 func (*ClientProtocolError_Dispatch_MissingSignature) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_MissingSignature) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[10]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -798,7 +1986,7 @@ func (x *ClientProtocolError_Dispatch_MissingSignature) ProtoReflect() protorefl
 
 // Deprecated: Use ClientProtocolError_Dispatch_MissingSignature.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_MissingSignature) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 1}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 1}
 }
 
 // Chain verification failed.
@@ -845,7 +2033,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[11]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -857,7 +2045,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed) String() string {
 func (*ClientProtocolError_Dispatch_VerifyChainFailed) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[11]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -870,7 +2058,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed) ProtoReflect() protoref
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed) GetRootCertId() []byte {
@@ -1205,7 +2393,7 @@ type ClientProtocolError_Dispatch_ExcessivelyLongChain struct {
 
 func (x *ClientProtocolError_Dispatch_ExcessivelyLongChain) Reset() {
 	*x = ClientProtocolError_Dispatch_ExcessivelyLongChain{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[12]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1217,7 +2405,7 @@ func (x *ClientProtocolError_Dispatch_ExcessivelyLongChain) String() string {
 func (*ClientProtocolError_Dispatch_ExcessivelyLongChain) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_ExcessivelyLongChain) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[12]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1230,7 +2418,7 @@ func (x *ClientProtocolError_Dispatch_ExcessivelyLongChain) ProtoReflect() proto
 
 // Deprecated: Use ClientProtocolError_Dispatch_ExcessivelyLongChain.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_ExcessivelyLongChain) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 3}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 3}
 }
 
 func (x *ClientProtocolError_Dispatch_ExcessivelyLongChain) GetLeafCertId() []byte {
@@ -1251,7 +2439,7 @@ type ClientProtocolError_Dispatch_CertIdInvalidLength struct {
 
 func (x *ClientProtocolError_Dispatch_CertIdInvalidLength) Reset() {
 	*x = ClientProtocolError_Dispatch_CertIdInvalidLength{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[13]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1263,7 +2451,7 @@ func (x *ClientProtocolError_Dispatch_CertIdInvalidLength) String() string {
 func (*ClientProtocolError_Dispatch_CertIdInvalidLength) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_CertIdInvalidLength) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[13]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1276,7 +2464,7 @@ func (x *ClientProtocolError_Dispatch_CertIdInvalidLength) ProtoReflect() protor
 
 // Deprecated: Use ClientProtocolError_Dispatch_CertIdInvalidLength.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_CertIdInvalidLength) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 4}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 4}
 }
 
 func (x *ClientProtocolError_Dispatch_CertIdInvalidLength) GetGotLen() uint64 {
@@ -1296,7 +2484,7 @@ type ClientProtocolError_Dispatch_MalformedSignature struct {
 
 func (x *ClientProtocolError_Dispatch_MalformedSignature) Reset() {
 	*x = ClientProtocolError_Dispatch_MalformedSignature{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[14]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1308,7 +2496,7 @@ func (x *ClientProtocolError_Dispatch_MalformedSignature) String() string {
 func (*ClientProtocolError_Dispatch_MalformedSignature) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_MalformedSignature) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[14]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1321,7 +2509,7 @@ func (x *ClientProtocolError_Dispatch_MalformedSignature) ProtoReflect() protore
 
 // Deprecated: Use ClientProtocolError_Dispatch_MalformedSignature.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_MalformedSignature) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 5}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 5}
 }
 
 func (x *ClientProtocolError_Dispatch_MalformedSignature) GetError() string {
@@ -1347,7 +2535,7 @@ type ClientProtocolError_Dispatch_SignatureMismatch struct {
 
 func (x *ClientProtocolError_Dispatch_SignatureMismatch) Reset() {
 	*x = ClientProtocolError_Dispatch_SignatureMismatch{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[15]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1359,7 +2547,7 @@ func (x *ClientProtocolError_Dispatch_SignatureMismatch) String() string {
 func (*ClientProtocolError_Dispatch_SignatureMismatch) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_SignatureMismatch) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[15]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1372,7 +2560,7 @@ func (x *ClientProtocolError_Dispatch_SignatureMismatch) ProtoReflect() protoref
 
 // Deprecated: Use ClientProtocolError_Dispatch_SignatureMismatch.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_SignatureMismatch) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 6}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 6}
 }
 
 // The connection ID in the dispatch request payload does not match the
@@ -1387,7 +2575,7 @@ type ClientProtocolError_Dispatch_ConnectionIdMismatch struct {
 
 func (x *ClientProtocolError_Dispatch_ConnectionIdMismatch) Reset() {
 	*x = ClientProtocolError_Dispatch_ConnectionIdMismatch{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[16]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1399,7 +2587,7 @@ func (x *ClientProtocolError_Dispatch_ConnectionIdMismatch) String() string {
 func (*ClientProtocolError_Dispatch_ConnectionIdMismatch) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_ConnectionIdMismatch) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[16]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1412,7 +2600,7 @@ func (x *ClientProtocolError_Dispatch_ConnectionIdMismatch) ProtoReflect() proto
 
 // Deprecated: Use ClientProtocolError_Dispatch_ConnectionIdMismatch.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_ConnectionIdMismatch) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 7}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 7}
 }
 
 // A certificate is malformed in some way.
@@ -1427,7 +2615,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[17]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1439,7 +2627,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) String() 
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[17]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1452,7 +2640,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) ProtoRefl
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 0}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 0}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed) GetErrorMsg() string {
@@ -1479,7 +2667,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid struct 
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[18]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1491,7 +2679,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid) St
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[18]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1504,7 +2692,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid) Pr
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 1}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 1}
 }
 
 // As CertSignatureInvalid, but for the signature over the CRL instead of a
@@ -1517,7 +2705,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[19]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1529,7 +2717,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid) Str
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[19]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1542,7 +2730,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid) Pro
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 2}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 2}
 }
 
 // The CRL is malformed in some way.
@@ -1557,7 +2745,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[20]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1569,7 +2757,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) String() s
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[20]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1582,7 +2770,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) ProtoRefle
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 3}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 3}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed) GetErrorMsg() string {
@@ -1605,7 +2793,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[21]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1617,7 +2805,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) String(
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[21]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1630,7 +2818,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) ProtoRe
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 4}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 4}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits) GetErrorMsg() string {
@@ -1650,7 +2838,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[22]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1662,7 +2850,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa) String() str
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[22]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1675,7 +2863,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa) ProtoReflect
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 5}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 5}
 }
 
 // The chain contains a non-leaf certificate that does not have CA:TRUE in the
@@ -1688,7 +2876,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[23]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1700,7 +2888,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa) Strin
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[23]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1713,7 +2901,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa) Proto
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 6}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 6}
 }
 
 // A certificate that forms part of the chain being verified is expired,
@@ -1730,7 +2918,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[24]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +2930,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) String() st
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[24]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +2943,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) ProtoReflec
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 7}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 7}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired) GetCurrent() uint64 {
@@ -1786,7 +2974,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[25]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1798,7 +2986,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) Stri
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[25]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1811,7 +2999,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) Prot
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 8}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 8}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity) GetCurrent() uint64 {
@@ -1838,7 +3026,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[26]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1850,7 +3038,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked) String() st
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[26]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1863,7 +3051,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked) ProtoReflec
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 9}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 9}
 }
 
 // The CRL the client used to check revocations has expired (relative to the
@@ -1881,7 +3069,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[27]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1893,7 +3081,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) String() str
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[27]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1906,7 +3094,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) ProtoReflect
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 10}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 10}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired) GetCurrent() uint64 {
@@ -1938,7 +3126,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[28]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1950,7 +3138,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) String
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[28]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1963,7 +3151,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) ProtoR
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 11}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 11}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch) GetExpected() string {
@@ -1992,7 +3180,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[29]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2004,7 +3192,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint) Str
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[29]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2017,7 +3205,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint) Pro
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 12}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 12}
 }
 
 // The chain has violated an issuer's pathlen constraint.
@@ -2031,7 +3219,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_PathLen struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_PathLen) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_PathLen{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[30]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2043,7 +3231,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_PathLen) String() string
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_PathLen) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_PathLen) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[30]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2056,7 +3244,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_PathLen) ProtoReflect() 
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_PathLen.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_PathLen) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 13}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 13}
 }
 
 // The chain contains EKU constraints which do not include the EKU the client
@@ -2075,7 +3263,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[31]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2087,7 +3275,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) String() st
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[31]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2100,7 +3288,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) ProtoReflec
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 14}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 14}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku) GetRequired() string {
@@ -2126,7 +3314,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure struct 
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[32]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2138,7 +3326,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure) St
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[32]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2151,7 +3339,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure) Pr
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 15}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 15}
 }
 
 // An input is unsupported by the client.
@@ -2166,7 +3354,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[33]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2178,7 +3366,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) String() st
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[33]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2191,7 +3379,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) ProtoReflec
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 16}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 16}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported) GetErrorMsg() string {
@@ -2212,7 +3400,7 @@ type ClientProtocolError_Dispatch_VerifyChainFailed_Unknown struct {
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) Reset() {
 	*x = ClientProtocolError_Dispatch_VerifyChainFailed_Unknown{}
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[34]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2224,7 +3412,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) String() string
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) ProtoMessage() {}
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) ProtoReflect() protoreflect.Message {
-	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[34]
+	mi := &file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2237,7 +3425,7 @@ func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) ProtoReflect() 
 
 // Deprecated: Use ClientProtocolError_Dispatch_VerifyChainFailed_Unknown.ProtoReflect.Descriptor instead.
 func (*ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) Descriptor() ([]byte, []int) {
-	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 3, 2, 17}
+	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP(), []int{0, 4, 2, 17}
 }
 
 func (x *ClientProtocolError_Dispatch_VerifyChainFailed_Unknown) GetErrorMsg() string {
@@ -2251,12 +3439,13 @@ var File_rc_x509_protocol_v1_protocol_error_proto protoreflect.FileDescriptor
 
 const file_rc_x509_protocol_v1_protocol_error_proto_rawDesc = "" +
 	"\n" +
-	"(rc/x509/protocol/v1/protocol_error.proto\x12\x13rc.x509.protocol.v1\"\x91+\n" +
+	"(rc/x509/protocol/v1/protocol_error.proto\x12\x13rc.x509.protocol.v1\"\xa6B\n" +
 	"\x13ClientProtocolError\x12w\n" +
 	"\x16deserialisation_failed\x18\x01 \x01(\v2>.rc.x509.protocol.v1.ClientProtocolError.DeserialisationFailedH\x00R\x15deserialisationFailed\x12R\n" +
 	"\thandshake\x18\x02 \x01(\v22.rc.x509.protocol.v1.ClientProtocolError.HandshakeH\x00R\thandshake\x12O\n" +
 	"\bdispatch\x18\x03 \x01(\v21.rc.x509.protocol.v1.ClientProtocolError.DispatchH\x00R\bdispatch\x12P\n" +
-	"\tcert_push\x18\x04 \x01(\v21.rc.x509.protocol.v1.ClientProtocolError.CertPushH\x00R\bcertPush\x122\n" +
+	"\tcert_push\x18\x04 \x01(\v21.rc.x509.protocol.v1.ClientProtocolError.CertPushH\x00R\bcertPush\x12M\n" +
+	"\bcrl_push\x18\x06 \x01(\v20.rc.x509.protocol.v1.ClientProtocolError.CrlPushH\x00R\acrlPush\x122\n" +
 	"\x15is_handshake_complete\x18\x05 \x01(\bR\x13isHandshakeComplete\x1a4\n" +
 	"\x15DeserialisationFailed\x12\x1b\n" +
 	"\terror_msg\x18\x01 \x01(\tR\berrorMsg\x1a\xa6\x03\n" +
@@ -2274,6 +3463,61 @@ const file_rc_x509_protocol_v1_protocol_error_proto_rawDesc = "" +
 	"\n" +
 	"InvalidDer\x12\x1b\n" +
 	"\terror_msg\x18\x01 \x01(\tR\berrorMsgB\a\n" +
+	"\x05error\x1a\xc3\x16\n" +
+	"\aCrlPush\x12{\n" +
+	"\x16invalid_issuer_cert_id\x18\x01 \x01(\v2D.rc.x509.protocol.v1.ClientProtocolError.CrlPush.InvalidIssuerCertIdH\x00R\x13invalidIssuerCertId\x12W\n" +
+	"\brejected\x18\x02 \x01(\v29.rc.x509.protocol.v1.ClientProtocolError.CrlPush.RejectedH\x00R\brejected\x1a.\n" +
+	"\x13InvalidIssuerCertId\x12\x17\n" +
+	"\agot_len\x18\x01 \x01(\x04R\x06gotLen\x1a\xa8\x14\n" +
+	"\bRejected\x12$\n" +
+	"\x0eissuer_cert_id\x18\x01 \x01(\fR\fissuerCertId\x12p\n" +
+	"\x0emissing_issuer\x18\x02 \x01(\v2G.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MissingIssuerH\x00R\rmissingIssuer\x12z\n" +
+	"\x12issuer_chain_build\x18\x03 \x01(\v2J.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuildH\x00R\x10issuerChainBuild\x12\x81\x01\n" +
+	"\x15issuer_not_crl_signer\x18\x04 \x01(\v2L.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerNotCrlSignerH\x00R\x12issuerNotCrlSigner\x12c\n" +
+	"\tmalformed\x18\x05 \x01(\v2C.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MalformedH\x00R\tmalformed\x12m\n" +
+	"\rtrailing_data\x18\x06 \x01(\v2F.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.TrailingDataH\x00R\ftrailingData\x12j\n" +
+	"\findirect_crl\x18\a \x01(\v2E.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IndirectCrlH\x00R\vindirectCrl\x12i\n" +
+	"\vunsupported\x18\b \x01(\v2E.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.UnsupportedH\x00R\vunsupported\x12\x80\x01\n" +
+	"\x14issuer_name_mismatch\x18\t \x01(\v2L.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerNameMismatchH\x00R\x12issuerNameMismatch\x12\xa1\x01\n" +
+	"\x1funsupported_signature_algorithm\x18\n" +
+	" \x01(\v2W.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.UnsupportedSignatureAlgorithmH\x00R\x1dunsupportedSignatureAlgorithm\x12y\n" +
+	"\x11signature_invalid\x18\v \x01(\v2J.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.SignatureInvalidH\x00R\x10signatureInvalid\x12k\n" +
+	"\rnot_yet_valid\x18\f \x01(\v2E.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.NotYetValidH\x00R\vnotYetValid\x12}\n" +
+	"\x13missing_next_update\x18\r \x01(\v2K.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MissingNextUpdateH\x00R\x11missingNextUpdate\x12]\n" +
+	"\aexpired\x18\x0e \x01(\v2A.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.ExpiredH\x00R\aexpired\x12a\n" +
+	"\tnot_newer\x18\x0f \x01(\v2B.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.NotNewerH\x00R\bnotNewer\x1a\x0f\n" +
+	"\rMissingIssuer\x1a\x93\x03\n" +
+	"\x10IssuerChainBuild\x12\x93\x01\n" +
+	"\x14missing_intermediate\x18\x01 \x01(\v2^.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.MissingIntermediateH\x00R\x13missingIntermediate\x12\x97\x01\n" +
+	"\x16excessively_long_chain\x18\x02 \x01(\v2_.rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.ExcessivelyLongChainH\x00R\x14excessivelyLongChain\x1a.\n" +
+	"\x13MissingIntermediate\x12\x17\n" +
+	"\acert_id\x18\x01 \x01(\fR\x06certId\x1a\x16\n" +
+	"\x14ExcessivelyLongChainB\a\n" +
+	"\x05error\x1a\x14\n" +
+	"\x12IssuerNotCrlSigner\x1a(\n" +
+	"\tMalformed\x12\x1b\n" +
+	"\terror_msg\x18\x01 \x01(\tR\berrorMsg\x1a\x0e\n" +
+	"\fTrailingData\x1a\r\n" +
+	"\vIndirectCrl\x1a*\n" +
+	"\vUnsupported\x12\x1b\n" +
+	"\terror_msg\x18\x01 \x01(\tR\berrorMsg\x1a\x14\n" +
+	"\x12IssuerNameMismatch\x1a\x1f\n" +
+	"\x1dUnsupportedSignatureAlgorithm\x1a\x12\n" +
+	"\x10SignatureInvalid\x1aH\n" +
+	"\vNotYetValid\x12\x18\n" +
+	"\acurrent\x18\x01 \x01(\x04R\acurrent\x12\x1f\n" +
+	"\vthis_update\x18\x02 \x01(\x04R\n" +
+	"thisUpdate\x1a\x13\n" +
+	"\x11MissingNextUpdate\x1aD\n" +
+	"\aExpired\x12\x18\n" +
+	"\acurrent\x18\x01 \x01(\x04R\acurrent\x12\x1f\n" +
+	"\vnext_update\x18\x02 \x01(\x04R\n" +
+	"nextUpdate\x1a]\n" +
+	"\bNotNewer\x120\n" +
+	"\x14existing_this_update\x18\x01 \x01(\x04R\x12existingThisUpdate\x12\x1f\n" +
+	"\vthis_update\x18\x02 \x01(\x04R\n" +
+	"thisUpdateB\b\n" +
+	"\x06reasonB\a\n" +
 	"\x05error\x1a\xcb\"\n" +
 	"\bDispatch\x12%\n" +
 	"\x0ecorrelation_id\x18\x01 \x01(\x04R\rcorrelationId\x12n\n" +
@@ -2376,84 +3620,122 @@ func file_rc_x509_protocol_v1_protocol_error_proto_rawDescGZIP() []byte {
 	return file_rc_x509_protocol_v1_protocol_error_proto_rawDescData
 }
 
-var file_rc_x509_protocol_v1_protocol_error_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_rc_x509_protocol_v1_protocol_error_proto_msgTypes = make([]protoimpl.MessageInfo, 54)
 var file_rc_x509_protocol_v1_protocol_error_proto_goTypes = []any{
-	(*ClientProtocolError)(nil),                                                 // 0: rc.x509.protocol.v1.ClientProtocolError
-	(*ClientProtocolError_DeserialisationFailed)(nil),                           // 1: rc.x509.protocol.v1.ClientProtocolError.DeserialisationFailed
-	(*ClientProtocolError_Handshake)(nil),                                       // 2: rc.x509.protocol.v1.ClientProtocolError.Handshake
-	(*ClientProtocolError_CertPush)(nil),                                        // 3: rc.x509.protocol.v1.ClientProtocolError.CertPush
-	(*ClientProtocolError_Dispatch)(nil),                                        // 4: rc.x509.protocol.v1.ClientProtocolError.Dispatch
-	(*ClientProtocolError_Handshake_AckBeforeHello)(nil),                        // 5: rc.x509.protocol.v1.ClientProtocolError.Handshake.AckBeforeHello
-	(*ClientProtocolError_Handshake_DuplicateAck)(nil),                          // 6: rc.x509.protocol.v1.ClientProtocolError.Handshake.DuplicateAck
-	(*ClientProtocolError_Handshake_ConnectionIdRejected)(nil),                  // 7: rc.x509.protocol.v1.ClientProtocolError.Handshake.ConnectionIdRejected
-	(*ClientProtocolError_CertPush_InvalidDer)(nil),                             // 8: rc.x509.protocol.v1.ClientProtocolError.CertPush.InvalidDer
-	(*ClientProtocolError_Dispatch_BeforeHandshake)(nil),                        // 9: rc.x509.protocol.v1.ClientProtocolError.Dispatch.BeforeHandshake
-	(*ClientProtocolError_Dispatch_MissingSignature)(nil),                       // 10: rc.x509.protocol.v1.ClientProtocolError.Dispatch.MissingSignature
-	(*ClientProtocolError_Dispatch_VerifyChainFailed)(nil),                      // 11: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed
-	(*ClientProtocolError_Dispatch_ExcessivelyLongChain)(nil),                   // 12: rc.x509.protocol.v1.ClientProtocolError.Dispatch.ExcessivelyLongChain
-	(*ClientProtocolError_Dispatch_CertIdInvalidLength)(nil),                    // 13: rc.x509.protocol.v1.ClientProtocolError.Dispatch.CertIdInvalidLength
-	(*ClientProtocolError_Dispatch_MalformedSignature)(nil),                     // 14: rc.x509.protocol.v1.ClientProtocolError.Dispatch.MalformedSignature
-	(*ClientProtocolError_Dispatch_SignatureMismatch)(nil),                      // 15: rc.x509.protocol.v1.ClientProtocolError.Dispatch.SignatureMismatch
-	(*ClientProtocolError_Dispatch_ConnectionIdMismatch)(nil),                   // 16: rc.x509.protocol.v1.ClientProtocolError.Dispatch.ConnectionIdMismatch
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed)(nil),        // 17: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertMalformed
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid)(nil), // 18: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertSignatureInvalid
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid)(nil),  // 19: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlSignatureInvalid
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed)(nil),         // 20: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlMalformed
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits)(nil),      // 21: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainWalkLimits
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa)(nil),           // 22: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.SignerIsCa
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa)(nil),    // 23: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.IntermediateNotCa
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired)(nil),          // 24: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertExpired
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity)(nil),   // 25: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertFutureValidity
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked)(nil),          // 26: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertRevoked
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired)(nil),           // 27: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlExpired
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch)(nil),     // 28: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.LeafNameMismatch
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint)(nil),  // 29: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainNameConstraint
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_PathLen)(nil),              // 30: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.PathLen
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku)(nil),          // 31: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.RequiredEku
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure)(nil), // 32: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainBuildingFailure
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported)(nil),          // 33: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unsupported
-	(*ClientProtocolError_Dispatch_VerifyChainFailed_Unknown)(nil),              // 34: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unknown
+	(*ClientProtocolError)(nil),                                                        // 0: rc.x509.protocol.v1.ClientProtocolError
+	(*ClientProtocolError_DeserialisationFailed)(nil),                                  // 1: rc.x509.protocol.v1.ClientProtocolError.DeserialisationFailed
+	(*ClientProtocolError_Handshake)(nil),                                              // 2: rc.x509.protocol.v1.ClientProtocolError.Handshake
+	(*ClientProtocolError_CertPush)(nil),                                               // 3: rc.x509.protocol.v1.ClientProtocolError.CertPush
+	(*ClientProtocolError_CrlPush)(nil),                                                // 4: rc.x509.protocol.v1.ClientProtocolError.CrlPush
+	(*ClientProtocolError_Dispatch)(nil),                                               // 5: rc.x509.protocol.v1.ClientProtocolError.Dispatch
+	(*ClientProtocolError_Handshake_AckBeforeHello)(nil),                               // 6: rc.x509.protocol.v1.ClientProtocolError.Handshake.AckBeforeHello
+	(*ClientProtocolError_Handshake_DuplicateAck)(nil),                                 // 7: rc.x509.protocol.v1.ClientProtocolError.Handshake.DuplicateAck
+	(*ClientProtocolError_Handshake_ConnectionIdRejected)(nil),                         // 8: rc.x509.protocol.v1.ClientProtocolError.Handshake.ConnectionIdRejected
+	(*ClientProtocolError_CertPush_InvalidDer)(nil),                                    // 9: rc.x509.protocol.v1.ClientProtocolError.CertPush.InvalidDer
+	(*ClientProtocolError_CrlPush_InvalidIssuerCertId)(nil),                            // 10: rc.x509.protocol.v1.ClientProtocolError.CrlPush.InvalidIssuerCertId
+	(*ClientProtocolError_CrlPush_Rejected)(nil),                                       // 11: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected
+	(*ClientProtocolError_CrlPush_Rejected_MissingIssuer)(nil),                         // 12: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MissingIssuer
+	(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild)(nil),                      // 13: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild
+	(*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner)(nil),                    // 14: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerNotCrlSigner
+	(*ClientProtocolError_CrlPush_Rejected_Malformed)(nil),                             // 15: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.Malformed
+	(*ClientProtocolError_CrlPush_Rejected_TrailingData)(nil),                          // 16: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.TrailingData
+	(*ClientProtocolError_CrlPush_Rejected_IndirectCrl)(nil),                           // 17: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IndirectCrl
+	(*ClientProtocolError_CrlPush_Rejected_Unsupported)(nil),                           // 18: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.Unsupported
+	(*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch)(nil),                    // 19: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerNameMismatch
+	(*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm)(nil),         // 20: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.UnsupportedSignatureAlgorithm
+	(*ClientProtocolError_CrlPush_Rejected_SignatureInvalid)(nil),                      // 21: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.SignatureInvalid
+	(*ClientProtocolError_CrlPush_Rejected_NotYetValid)(nil),                           // 22: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.NotYetValid
+	(*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate)(nil),                     // 23: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MissingNextUpdate
+	(*ClientProtocolError_CrlPush_Rejected_Expired)(nil),                               // 24: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.Expired
+	(*ClientProtocolError_CrlPush_Rejected_NotNewer)(nil),                              // 25: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.NotNewer
+	(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate)(nil),  // 26: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.MissingIntermediate
+	(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain)(nil), // 27: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.ExcessivelyLongChain
+	(*ClientProtocolError_Dispatch_BeforeHandshake)(nil),                               // 28: rc.x509.protocol.v1.ClientProtocolError.Dispatch.BeforeHandshake
+	(*ClientProtocolError_Dispatch_MissingSignature)(nil),                              // 29: rc.x509.protocol.v1.ClientProtocolError.Dispatch.MissingSignature
+	(*ClientProtocolError_Dispatch_VerifyChainFailed)(nil),                             // 30: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed
+	(*ClientProtocolError_Dispatch_ExcessivelyLongChain)(nil),                          // 31: rc.x509.protocol.v1.ClientProtocolError.Dispatch.ExcessivelyLongChain
+	(*ClientProtocolError_Dispatch_CertIdInvalidLength)(nil),                           // 32: rc.x509.protocol.v1.ClientProtocolError.Dispatch.CertIdInvalidLength
+	(*ClientProtocolError_Dispatch_MalformedSignature)(nil),                            // 33: rc.x509.protocol.v1.ClientProtocolError.Dispatch.MalformedSignature
+	(*ClientProtocolError_Dispatch_SignatureMismatch)(nil),                             // 34: rc.x509.protocol.v1.ClientProtocolError.Dispatch.SignatureMismatch
+	(*ClientProtocolError_Dispatch_ConnectionIdMismatch)(nil),                          // 35: rc.x509.protocol.v1.ClientProtocolError.Dispatch.ConnectionIdMismatch
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed)(nil),               // 36: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertMalformed
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid)(nil),        // 37: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertSignatureInvalid
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CrlSignatureInvalid)(nil),         // 38: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlSignatureInvalid
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CrlMalformed)(nil),                // 39: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlMalformed
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_ChainWalkLimits)(nil),             // 40: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainWalkLimits
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_SignerIsCa)(nil),                  // 41: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.SignerIsCa
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_IntermediateNotCa)(nil),           // 42: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.IntermediateNotCa
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertExpired)(nil),                 // 43: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertExpired
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertFutureValidity)(nil),          // 44: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertFutureValidity
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CertRevoked)(nil),                 // 45: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertRevoked
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_CrlExpired)(nil),                  // 46: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlExpired
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch)(nil),            // 47: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.LeafNameMismatch
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_ChainNameConstraint)(nil),         // 48: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainNameConstraint
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_PathLen)(nil),                     // 49: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.PathLen
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_RequiredEku)(nil),                 // 50: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.RequiredEku
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_ChainBuildingFailure)(nil),        // 51: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainBuildingFailure
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_Unsupported)(nil),                 // 52: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unsupported
+	(*ClientProtocolError_Dispatch_VerifyChainFailed_Unknown)(nil),                     // 53: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unknown
 }
 var file_rc_x509_protocol_v1_protocol_error_proto_depIdxs = []int32{
 	1,  // 0: rc.x509.protocol.v1.ClientProtocolError.deserialisation_failed:type_name -> rc.x509.protocol.v1.ClientProtocolError.DeserialisationFailed
 	2,  // 1: rc.x509.protocol.v1.ClientProtocolError.handshake:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake
-	4,  // 2: rc.x509.protocol.v1.ClientProtocolError.dispatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch
+	5,  // 2: rc.x509.protocol.v1.ClientProtocolError.dispatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch
 	3,  // 3: rc.x509.protocol.v1.ClientProtocolError.cert_push:type_name -> rc.x509.protocol.v1.ClientProtocolError.CertPush
-	5,  // 4: rc.x509.protocol.v1.ClientProtocolError.Handshake.ack_before_hello:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake.AckBeforeHello
-	6,  // 5: rc.x509.protocol.v1.ClientProtocolError.Handshake.duplicate_ack:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake.DuplicateAck
-	7,  // 6: rc.x509.protocol.v1.ClientProtocolError.Handshake.connection_id_rejected:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake.ConnectionIdRejected
-	8,  // 7: rc.x509.protocol.v1.ClientProtocolError.CertPush.invalid_der:type_name -> rc.x509.protocol.v1.ClientProtocolError.CertPush.InvalidDer
-	9,  // 8: rc.x509.protocol.v1.ClientProtocolError.Dispatch.before_handshake:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.BeforeHandshake
-	10, // 9: rc.x509.protocol.v1.ClientProtocolError.Dispatch.missing_signature:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.MissingSignature
-	11, // 10: rc.x509.protocol.v1.ClientProtocolError.Dispatch.verify_chain_failed:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed
-	12, // 11: rc.x509.protocol.v1.ClientProtocolError.Dispatch.excessively_long_chain:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.ExcessivelyLongChain
-	13, // 12: rc.x509.protocol.v1.ClientProtocolError.Dispatch.cert_id_invalid_length:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.CertIdInvalidLength
-	14, // 13: rc.x509.protocol.v1.ClientProtocolError.Dispatch.malformed_signature:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.MalformedSignature
-	15, // 14: rc.x509.protocol.v1.ClientProtocolError.Dispatch.signature_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.SignatureMismatch
-	16, // 15: rc.x509.protocol.v1.ClientProtocolError.Dispatch.connection_id_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.ConnectionIdMismatch
-	28, // 16: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.leaf_name_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.LeafNameMismatch
-	17, // 17: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_malformed:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertMalformed
-	18, // 18: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_signature_invalid:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertSignatureInvalid
-	19, // 19: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.crl_signature_invalid:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlSignatureInvalid
-	20, // 20: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.crl_malformed:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlMalformed
-	21, // 21: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.chain_walk_limits:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainWalkLimits
-	22, // 22: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.signer_is_ca:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.SignerIsCa
-	23, // 23: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.intermediate_not_ca:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.IntermediateNotCa
-	24, // 24: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_expired:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertExpired
-	25, // 25: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_future_validity:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertFutureValidity
-	26, // 26: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_revoked:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertRevoked
-	27, // 27: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.crl_expired:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlExpired
-	29, // 28: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.chain_name_constraint:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainNameConstraint
-	30, // 29: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.path_len:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.PathLen
-	31, // 30: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.required_eku:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.RequiredEku
-	32, // 31: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.chain_building_failure:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainBuildingFailure
-	33, // 32: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.unsupported:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unsupported
-	34, // 33: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.unknown:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unknown
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	4,  // 4: rc.x509.protocol.v1.ClientProtocolError.crl_push:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush
+	6,  // 5: rc.x509.protocol.v1.ClientProtocolError.Handshake.ack_before_hello:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake.AckBeforeHello
+	7,  // 6: rc.x509.protocol.v1.ClientProtocolError.Handshake.duplicate_ack:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake.DuplicateAck
+	8,  // 7: rc.x509.protocol.v1.ClientProtocolError.Handshake.connection_id_rejected:type_name -> rc.x509.protocol.v1.ClientProtocolError.Handshake.ConnectionIdRejected
+	9,  // 8: rc.x509.protocol.v1.ClientProtocolError.CertPush.invalid_der:type_name -> rc.x509.protocol.v1.ClientProtocolError.CertPush.InvalidDer
+	10, // 9: rc.x509.protocol.v1.ClientProtocolError.CrlPush.invalid_issuer_cert_id:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.InvalidIssuerCertId
+	11, // 10: rc.x509.protocol.v1.ClientProtocolError.CrlPush.rejected:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected
+	28, // 11: rc.x509.protocol.v1.ClientProtocolError.Dispatch.before_handshake:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.BeforeHandshake
+	29, // 12: rc.x509.protocol.v1.ClientProtocolError.Dispatch.missing_signature:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.MissingSignature
+	30, // 13: rc.x509.protocol.v1.ClientProtocolError.Dispatch.verify_chain_failed:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed
+	31, // 14: rc.x509.protocol.v1.ClientProtocolError.Dispatch.excessively_long_chain:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.ExcessivelyLongChain
+	32, // 15: rc.x509.protocol.v1.ClientProtocolError.Dispatch.cert_id_invalid_length:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.CertIdInvalidLength
+	33, // 16: rc.x509.protocol.v1.ClientProtocolError.Dispatch.malformed_signature:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.MalformedSignature
+	34, // 17: rc.x509.protocol.v1.ClientProtocolError.Dispatch.signature_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.SignatureMismatch
+	35, // 18: rc.x509.protocol.v1.ClientProtocolError.Dispatch.connection_id_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.ConnectionIdMismatch
+	12, // 19: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.missing_issuer:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MissingIssuer
+	13, // 20: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.issuer_chain_build:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild
+	14, // 21: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.issuer_not_crl_signer:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerNotCrlSigner
+	15, // 22: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.malformed:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.Malformed
+	16, // 23: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.trailing_data:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.TrailingData
+	17, // 24: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.indirect_crl:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IndirectCrl
+	18, // 25: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.unsupported:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.Unsupported
+	19, // 26: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.issuer_name_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerNameMismatch
+	20, // 27: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.unsupported_signature_algorithm:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.UnsupportedSignatureAlgorithm
+	21, // 28: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.signature_invalid:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.SignatureInvalid
+	22, // 29: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.not_yet_valid:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.NotYetValid
+	23, // 30: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.missing_next_update:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.MissingNextUpdate
+	24, // 31: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.expired:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.Expired
+	25, // 32: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.not_newer:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.NotNewer
+	26, // 33: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.missing_intermediate:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.MissingIntermediate
+	27, // 34: rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.excessively_long_chain:type_name -> rc.x509.protocol.v1.ClientProtocolError.CrlPush.Rejected.IssuerChainBuild.ExcessivelyLongChain
+	47, // 35: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.leaf_name_mismatch:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.LeafNameMismatch
+	36, // 36: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_malformed:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertMalformed
+	37, // 37: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_signature_invalid:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertSignatureInvalid
+	38, // 38: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.crl_signature_invalid:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlSignatureInvalid
+	39, // 39: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.crl_malformed:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlMalformed
+	40, // 40: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.chain_walk_limits:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainWalkLimits
+	41, // 41: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.signer_is_ca:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.SignerIsCa
+	42, // 42: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.intermediate_not_ca:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.IntermediateNotCa
+	43, // 43: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_expired:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertExpired
+	44, // 44: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_future_validity:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertFutureValidity
+	45, // 45: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.cert_revoked:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CertRevoked
+	46, // 46: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.crl_expired:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.CrlExpired
+	48, // 47: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.chain_name_constraint:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainNameConstraint
+	49, // 48: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.path_len:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.PathLen
+	50, // 49: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.required_eku:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.RequiredEku
+	51, // 50: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.chain_building_failure:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.ChainBuildingFailure
+	52, // 51: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.unsupported:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unsupported
+	53, // 52: rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.unknown:type_name -> rc.x509.protocol.v1.ClientProtocolError.Dispatch.VerifyChainFailed.Unknown
+	53, // [53:53] is the sub-list for method output_type
+	53, // [53:53] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_rc_x509_protocol_v1_protocol_error_proto_init() }
@@ -2466,6 +3748,7 @@ func file_rc_x509_protocol_v1_protocol_error_proto_init() {
 		(*ClientProtocolError_Handshake_)(nil),
 		(*ClientProtocolError_Dispatch_)(nil),
 		(*ClientProtocolError_CertPush_)(nil),
+		(*ClientProtocolError_CrlPush_)(nil),
 	}
 	file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[2].OneofWrappers = []any{
 		(*ClientProtocolError_Handshake_AckBeforeHello_)(nil),
@@ -2476,6 +3759,10 @@ func file_rc_x509_protocol_v1_protocol_error_proto_init() {
 		(*ClientProtocolError_CertPush_InvalidDer_)(nil),
 	}
 	file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[4].OneofWrappers = []any{
+		(*ClientProtocolError_CrlPush_InvalidIssuerCertId_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_)(nil),
+	}
+	file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[5].OneofWrappers = []any{
 		(*ClientProtocolError_Dispatch_BeforeHandshake_)(nil),
 		(*ClientProtocolError_Dispatch_MissingSignature_)(nil),
 		(*ClientProtocolError_Dispatch_VerifyChainFailed_)(nil),
@@ -2486,6 +3773,26 @@ func file_rc_x509_protocol_v1_protocol_error_proto_init() {
 		(*ClientProtocolError_Dispatch_ConnectionIdMismatch_)(nil),
 	}
 	file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[11].OneofWrappers = []any{
+		(*ClientProtocolError_CrlPush_Rejected_MissingIssuer_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_IssuerNotCrlSigner_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_Malformed_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_TrailingData_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_IndirectCrl_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_Unsupported_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_IssuerNameMismatch_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_UnsupportedSignatureAlgorithm_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_SignatureInvalid_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_NotYetValid_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_MissingNextUpdate_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_Expired_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_NotNewer_)(nil),
+	}
+	file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[13].OneofWrappers = []any{
+		(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_MissingIntermediate_)(nil),
+		(*ClientProtocolError_CrlPush_Rejected_IssuerChainBuild_ExcessivelyLongChain_)(nil),
+	}
+	file_rc_x509_protocol_v1_protocol_error_proto_msgTypes[30].OneofWrappers = []any{
 		(*ClientProtocolError_Dispatch_VerifyChainFailed_LeafNameMismatch_)(nil),
 		(*ClientProtocolError_Dispatch_VerifyChainFailed_CertMalformed_)(nil),
 		(*ClientProtocolError_Dispatch_VerifyChainFailed_CertSignatureInvalid_)(nil),
@@ -2511,7 +3818,7 @@ func file_rc_x509_protocol_v1_protocol_error_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_rc_x509_protocol_v1_protocol_error_proto_rawDesc), len(file_rc_x509_protocol_v1_protocol_error_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   35,
+			NumMessages:   54,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
