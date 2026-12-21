@@ -91,17 +91,21 @@ pub(crate) fn any_server_to_client() -> impl Strategy<Value = ServerToClient> {
         }),
         arbitrary_bytes(0..1028)
             .prop_map(|v| ServerToClient::SetReconnectionData(ReconnectionData::new(v))),
-        prop::collection::vec(
-            (arbitrary_bytes(0..64), arbitrary_bytes(0..1028)).prop_map(
-                |(issuer_cert_id, crl_der)| UntrustedCrl {
-                    issuer_cert_id,
-                    crl_der
-                }
-            ),
-            0..4
-        )
-        .prop_map(ServerToClient::CrlPush),
+        arbitrary_untrusted_crls().prop_map(ServerToClient::CrlPush),
     ]
+}
+
+/// Generate a batch of (garbage) [`UntrustedCrl`] for a CRL push.
+pub(crate) fn arbitrary_untrusted_crls() -> impl Strategy<Value = Vec<UntrustedCrl>> {
+    prop::collection::vec(
+        (arbitrary_bytes(0..64), arbitrary_bytes(0..1028)).prop_map(|(issuer_cert_id, crl_der)| {
+            UntrustedCrl {
+                issuer_cert_id,
+                crl_der,
+            }
+        }),
+        0..4,
+    )
 }
 
 /// Generate a random [`ConnectionId`].
@@ -235,10 +239,13 @@ pub(crate) fn filter_allowed_after_handshake(
 /// Returns true if a server sending `v` should expect a reply.
 pub(crate) fn has_reply(v: &ServerToClient) -> bool {
     match v {
-        ServerToClient::Ping | ServerToClient::Dispatch { .. } => true,
+        // A CRL push is replied to with either the revocation state, or a
+        // protocol error.
+        ServerToClient::Ping | ServerToClient::Dispatch { .. } | ServerToClient::CrlPush(..) => {
+            true
+        }
         ServerToClient::CertificatePush(..)
         | ServerToClient::ClientHelloAck { .. }
-        | ServerToClient::SetReconnectionData(..)
-        | ServerToClient::CrlPush(..) => false,
+        | ServerToClient::SetReconnectionData(..) => false,
     }
 }

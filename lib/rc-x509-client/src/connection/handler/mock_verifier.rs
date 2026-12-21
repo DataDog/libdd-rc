@@ -19,7 +19,10 @@ use std::{
 
 use rc_crypto::certificate::id::CertId;
 use rc_x509_proto_helpers::CertFuseFilter;
-use rc_x509_trust::{crl::CrlState, trust_store::VerificationError};
+use rc_x509_trust::{
+    crl::{CrlAcceptError, CrlState, UntrustedCrl},
+    trust_store::VerificationError,
+};
 
 use crate::{Payload, ProdSealed, connection::AttestationVerifier};
 
@@ -27,6 +30,7 @@ use crate::{Payload, ProdSealed, connection::AttestationVerifier};
 struct Inner {
     verify_ret: VecDeque<Result<(), VerificationError>>,
     crl_state: Vec<CrlState>,
+    crl_pushes: Vec<Vec<UntrustedCrl>>,
 }
 
 #[derive(Debug, Default)]
@@ -44,6 +48,12 @@ impl MockVerifier {
     pub(crate) fn with_crl_state(self, v: impl IntoIterator<Item = CrlState>) -> Self {
         self.0.lock().unwrap().crl_state = v.into_iter().collect();
         self
+    }
+
+    /// Return each batch of CRLs passed to [`AttestationVerifier::add_crls()`],
+    /// in call order.
+    pub(crate) fn crl_pushes(&self) -> Vec<Vec<UntrustedCrl>> {
+        self.0.lock().unwrap().crl_pushes.clone()
     }
 }
 
@@ -77,6 +87,15 @@ impl AttestationVerifier for MockVerifier {
 
     fn crl_state(&self) -> Vec<CrlState> {
         self.0.lock().unwrap().crl_state.clone()
+    }
+
+    fn add_crls<U>(&self, crls: U) -> Result<(), CrlAcceptError>
+    where
+        U: Iterator<Item = UntrustedCrl>,
+    {
+        // All CRLs are accepted (and recorded).
+        self.0.lock().unwrap().crl_pushes.push(crls.collect());
+        Ok(())
     }
 }
 

@@ -163,20 +163,48 @@ where
 
     /// Process a batch of (untrusted!) CRLs pushed by the server.
     ///
-    /// CRL verification and storage is not yet implemented - the CRLs are
-    /// logged and discarded.
+    /// If the CRLs are accepted, the resulting revocation state is reported to
+    /// the server as positive confirmation. If any CRL is rejected, no CRLs are
+    /// applied and a protocol error is raised.
     pub(crate) async fn handle_crl_push<IO>(
         self,
-        _reply: &mut IO,
+        reply: &mut IO,
         crls: Vec<UntrustedCrl>,
     ) -> State<V>
     where
         IO: SendToServer,
+        V: AttestationVerifier,
+        Self: ServerMessageDelegate<IO, V>,
         State<V>: From<Self>,
     {
-        warn!(n_crls = crls.len(), "ignoring unimplemented CRL push");
+        let n_crls = crls.len();
 
-        State::from(self)
+        match self.verifier.add_crls(crls.into_iter()) {
+            Ok(()) => {
+                let state = self.verifier.crl_state();
+
+                debug!(n_crls, n_held = state.len(), "applied CRL push");
+
+                retry_send(
+                    reply,
+                    ClientToServer::RevocationState { crls: state },
+                    &self.stop,
+                )
+                .await;
+
+                State::from(self)
+            }
+            Err(e) => {
+                error!(error=%e, n_crls, "rejected CRL push");
+
+                self.protocol_error(
+                    <Self as ServerMessageDelegate<IO, V>>::IS_HANDSHAKE_COMPLETE,
+                    reply,
+                    ProtocolError::CrlPush(e.into()),
+                )
+                .await
+            }
+        }
     }
 
     /// Return the connected [`EndpointHostname`] this FSM is using to verify

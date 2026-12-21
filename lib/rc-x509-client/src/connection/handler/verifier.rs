@@ -19,7 +19,7 @@ use rc_x509_proto_helpers::CertFuseFilter;
 use rc_x509_trust::{
     EndpointHostname,
     cert::UntrustedCert,
-    crl::CrlState,
+    crl::{CrlAcceptError, CrlState, UntrustedCrl},
     trust_store::{TrustStore, VerificationError},
 };
 
@@ -66,6 +66,14 @@ pub trait AttestationVerifier: std::fmt::Debug + Send + Sync + ProdSealed {
     /// Return a [`CrlState`] summary of every CRL currently held by this
     /// verifier.
     fn crl_state(&self) -> Vec<CrlState>;
+
+    /// Merge the provided (untrusted) `crls` into the set of CRLs used to check
+    /// for revocations when verifying payload signatures.
+    ///
+    /// If any CRL is rejected, an error is returned and no CRLs are applied.
+    fn add_crls<U>(&self, crls: U) -> Result<(), CrlAcceptError>
+    where
+        U: Iterator<Item = UntrustedCrl>;
 }
 
 impl<T> AttestationVerifier for Arc<T>
@@ -95,6 +103,13 @@ where
 
     fn crl_state(&self) -> Vec<CrlState> {
         T::crl_state(self)
+    }
+
+    fn add_crls<U>(&self, crls: U) -> Result<(), CrlAcceptError>
+    where
+        U: Iterator<Item = UntrustedCrl>,
+    {
+        T::add_crls(self, crls)
     }
 }
 
@@ -134,6 +149,13 @@ where
 
     fn crl_state(&self) -> Vec<CrlState> {
         TrustStore::crl_state(self)
+    }
+
+    fn add_crls<U>(&self, crls: U) -> Result<(), CrlAcceptError>
+    where
+        U: Iterator<Item = UntrustedCrl>,
+    {
+        TrustStore::add_crls(self, crls)
     }
 }
 
