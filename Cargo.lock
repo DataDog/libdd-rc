@@ -1715,7 +1715,7 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-proto-helpers"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "proptest",
  "rc-crypto",
@@ -1780,7 +1780,7 @@ dependencies = [
 
 [[package]]
 name = "rc-x509-trust"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "arbitrary",
  "assert_matches",
