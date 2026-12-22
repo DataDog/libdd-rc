@@ -81,6 +81,20 @@ pub(crate) mod rc {
                     }
                 }
             }
+            pub mod ndm {
+                pub mod secrets {
+                    pub mod v1 {
+                        include!(concat!(
+                            env!("OUT_DIR"),
+                            "/rc.x509.magic_tunnel.ndm.secrets.v1.rs"
+                        ));
+                        include!(concat!(
+                            env!("OUT_DIR"),
+                            "/rc.x509.magic_tunnel.ndm.secrets.v1.serde.rs"
+                        ));
+                    }
+                }
+            }
             pub mod agent_integrations {
                 pub mod remote_queries {
                     pub mod v1alpha1 {
@@ -302,6 +316,41 @@ mod tests {
             secrets: Some(envelope.clone()),
             connection_id: "conn-123".to_string(),
             reason: "e2e".to_string(),
+        };
+
+        let header: ReservedHeader = decode(encode(&req)).expect("must decode reserved fields");
+        assert_eq!(header.secrets, Some(envelope));
+        assert_eq!(header.connection_id, "conn-123");
+    }
+
+    #[test]
+    fn test_deliver_snmp_credentials_request_reserved_fields() {
+        use magic_tunnel::ndm::secrets::v1::{DeliverSnmpCredentialsRequest, SnmpCredential};
+        use magic_tunnel::remote_config::rc_secrets::v1::{DeliveredSecret, SecretsEnvelope};
+
+        #[derive(prost::Message)]
+        struct ReservedHeader {
+            #[prost(message, optional, tag = "1")]
+            secrets: Option<SecretsEnvelope>,
+            #[prost(string, tag = "2")]
+            connection_id: String,
+        }
+
+        let envelope = SecretsEnvelope {
+            encryption_context_id: "ctx-1".to_string(),
+            secrets: vec![DeliveredSecret {
+                secret_id: "cred-1".to_string(),
+                payload: br#"{"community":"public"}"#.to_vec(),
+            }],
+        };
+        let req = DeliverSnmpCredentialsRequest {
+            secrets: Some(envelope.clone()),
+            connection_id: "conn-123".to_string(),
+            credentials: vec![SnmpCredential {
+                id: "cred-1".to_string(),
+                snmp_version: "2c".to_string(),
+                ..Default::default()
+            }],
         };
 
         let header: ReservedHeader = decode(encode(&req)).expect("must decode reserved fields");
