@@ -15,16 +15,19 @@
 use std::sync::Arc;
 
 use futures::{Stream, pin_mut};
-use rc_x509_proto::protocol::v1;
+use rc_x509_proto::{
+    magic_tunnel::v1::{MagicTunnelResponse, magic_tunnel_response},
+    protocol::v1::{self, DispatchResponsePayload, dispatch_response_payload},
+};
 use tokio::time::Instant;
 use tokio_stream::StreamExt;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, error, trace};
+use tracing::{debug, error, trace, warn};
 
 use crate::{
     codec::{DecodingError, ServerToClient},
     connection::handler::ServerMessageDelegate,
-    dispatch::DispatchResult,
+    dispatch::{DispatchError, DispatchResult, MAX_MAGIC_TUNNEL_RESPONSE_BYTES},
     host_metadata::HostMetadata,
     host_runtime::Connection,
     instance_state::InstanceState,
@@ -184,7 +187,11 @@ where
     async fn dispatch_response(&mut self, v: DispatchResult) {
         trace!(?v, "received dispatch result from application");
 
-        let result = match v.result {
+        // Reject oversized responses from the host application, reporting the
+        // failure to the server in place of the payload.
+        let result = v.result.and_then(limit_payload_size);
+
+        let result = match result {
             Ok(payload) => v1::dispatch_response::Result::Payload(payload),
             Err(err) => v1::dispatch_response::Result::Error(
                 v1::dispatch_response::DispatchError::from(err) as i32,
@@ -204,21 +211,54 @@ where
     }
 }
 
+/// Return an error if `payload` contains a [`MagicTunnelResponse`] with
+/// `response` bytes longer than [`MAX_MAGIC_TUNNEL_RESPONSE_BYTES`].
+fn limit_payload_size(
+    payload: DispatchResponsePayload,
+) -> Result<DispatchResponsePayload, DispatchError> {
+    // Extract the size of the response bytes.
+    let Some(dispatch_response_payload::Payload::MagicTunnel(MagicTunnelResponse {
+        result: Some(magic_tunnel_response::Result::Response(response)),
+    })) = &payload.payload
+    else {
+        return Ok(payload);
+    };
+
+    let len = response.len();
+
+    if len > MAX_MAGIC_TUNNEL_RESPONSE_BYTES {
+        warn!(
+            max_allowed_bytes=%MAX_MAGIC_TUNNEL_RESPONSE_BYTES,
+            dropped_response_bytes=%len,
+            "dropping oversized dispatch response"
+        );
+
+        return Err(DispatchError::ResponseTooLarge(len));
+    }
+
+    Ok(payload)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
     use assert_matches::assert_matches;
     use proptest::prelude::*;
+    use rc_x509_proto::Serialisable;
 
     use crate::{
         app_info::AppInfo,
         codec::ClientToServer,
         connection::{handler::delegate::MessageDelegate, mock_verifier::MockVerifier},
-        dispatch::new_dispatcher_interconnect,
+        dispatch::{DispatchResponder, new_dispatcher_interconnect},
         entrypoint::DEFAULT_MAX_DEFERRED_PAYLOAD_BYTES,
         host_metadata::HostMetadataPublisher,
-        mocks::{io::new_io_pair, mock_endpoint_hostname},
+        host_runtime::CorrelationId,
+        mocks::{
+            io::{MockIOServer, new_io_pair},
+            mock_endpoint_hostname,
+        },
     };
 
     use super::*;
@@ -451,7 +491,9 @@ mod tests {
         }
     }
 
-    async fn prop_dispatch_response_forwards_any_result_body(v: DispatchResult) {
+    /// Spawn a [`ConnectionActor`] and drain the initial ClientHello, returning
+    /// the server side of the I/O pair and the dispatch response handle.
+    async fn spawn_actor_after_hello() -> (MockIOServer, DispatchResponder) {
         let (client, mut server) = new_io_pair();
         let (mut dispatch_publish, _dispatch_stream, dispatch_responder) =
             new_dispatcher_interconnect();
@@ -475,13 +517,19 @@ mod tests {
             instance_state,
         );
 
-        let _task = tokio::spawn(actor.run());
+        tokio::spawn(actor.run());
 
         // Drain the ClientHello sent at the start of the connection.
         assert_matches!(
             server.recv().await,
             Some(ClientToServer::ClientHello { .. })
         );
+
+        (server, dispatch_responder)
+    }
+
+    async fn prop_dispatch_response_forwards_any_result_body(v: DispatchResult) {
+        let (mut server, dispatch_responder) = spawn_actor_after_hello().await;
 
         let correlation_id = v.correlation_id;
         let expect_result = match &v.result {
@@ -500,6 +548,107 @@ mod tests {
             server.recv().await,
             Some(ClientToServer::DispatchResponse { correlation_id: got_id, result })
                 if got_id == correlation_id && result == expect_result
+        );
+    }
+
+    /// Build a [`v1::DispatchResponsePayload`] wrapping a magic tunnel
+    /// `result`.
+    fn magic_tunnel_payload(result: magic_tunnel_response::Result) -> DispatchResponsePayload {
+        DispatchResponsePayload {
+            payload: Some(dispatch_response_payload::Payload::MagicTunnel(
+                MagicTunnelResponse {
+                    result: Some(result),
+                },
+            )),
+        }
+    }
+
+    /// A magic tunnel response of exactly [`MAX_MAGIC_TUNNEL_RESPONSE_BYTES`]
+    /// is forwarded to the server, even though the serialised payload
+    /// (including protobuf framing) is larger than the limit.
+    #[tokio::test]
+    async fn test_magic_tunnel_response_at_size_limit_is_forwarded() {
+        let payload = magic_tunnel_payload(magic_tunnel_response::Result::Response(
+            vec![42; MAX_MAGIC_TUNNEL_RESPONSE_BYTES].into(),
+        ));
+        assert!(payload.encoded_len() > MAX_MAGIC_TUNNEL_RESPONSE_BYTES);
+
+        let (mut server, dispatch_responder) = spawn_actor_after_hello().await;
+        let correlation_id = CorrelationId::new(42);
+
+        dispatch_responder
+            .send_response(DispatchResult {
+                correlation_id,
+                result: Ok(payload.clone()),
+            })
+            .await
+            .expect("dispatch stream still open");
+
+        assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::DispatchResponse {
+                correlation_id: got_id,
+                result: v1::dispatch_response::Result::Payload(got),
+            }) if got_id == correlation_id && got == payload
+        );
+    }
+
+    /// A magic tunnel response longer than [`MAX_MAGIC_TUNNEL_RESPONSE_BYTES`]
+    /// is discarded, and a [`DispatchError::ResponseTooLarge`] is reported to
+    /// the server instead.
+    #[tokio::test]
+    async fn test_magic_tunnel_response_over_size_limit_reports_error() {
+        let payload = magic_tunnel_payload(magic_tunnel_response::Result::Response(
+            vec![42; MAX_MAGIC_TUNNEL_RESPONSE_BYTES + 1].into(),
+        ));
+
+        let (mut server, dispatch_responder) = spawn_actor_after_hello().await;
+        let correlation_id = CorrelationId::new(42);
+
+        dispatch_responder
+            .send_response(DispatchResult {
+                correlation_id,
+                result: Ok(payload),
+            })
+            .await
+            .expect("dispatch stream still open");
+
+        assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::DispatchResponse {
+                correlation_id: got_id,
+                result: v1::dispatch_response::Result::Error(code),
+            }) if got_id == correlation_id
+                && code == v1::dispatch_response::DispatchError::ResponseTooLarge as i32
+        );
+    }
+
+    /// The size limit applies only to magic tunnel `response` bytes - a
+    /// `handler_error` longer than [`MAX_MAGIC_TUNNEL_RESPONSE_BYTES`] is
+    /// forwarded to the server.
+    #[tokio::test]
+    async fn test_magic_tunnel_handler_error_is_not_size_limited() {
+        let payload = magic_tunnel_payload(magic_tunnel_response::Result::HandlerError(
+            "x".repeat(MAX_MAGIC_TUNNEL_RESPONSE_BYTES + 1),
+        ));
+
+        let (mut server, dispatch_responder) = spawn_actor_after_hello().await;
+        let correlation_id = CorrelationId::new(42);
+
+        dispatch_responder
+            .send_response(DispatchResult {
+                correlation_id,
+                result: Ok(payload.clone()),
+            })
+            .await
+            .expect("dispatch stream still open");
+
+        assert_matches!(
+            server.recv().await,
+            Some(ClientToServer::DispatchResponse {
+                correlation_id: got_id,
+                result: v1::dispatch_response::Result::Payload(got),
+            }) if got_id == correlation_id && got == payload
         );
     }
 }

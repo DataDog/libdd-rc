@@ -68,21 +68,25 @@ const (
 	// certificate) and cannot accept any more. The message will not be
 	// delivered.
 	DispatchResponse_DISPATCH_ERROR_DEFERRED_LIMIT_REACHED DispatchResponse_DispatchError = 9
+	// The host application returned a MagicTunnelResponse whose response bytes
+	// exceed the maximum allowed size (5 MiB). The response is discarded.
+	DispatchResponse_DISPATCH_ERROR_RESPONSE_TOO_LARGE DispatchResponse_DispatchError = 10
 )
 
 // Enum value maps for DispatchResponse_DispatchError.
 var (
 	DispatchResponse_DispatchError_name = map[int32]string{
-		0: "DISPATCH_ERROR_UNSPECIFIED",
-		1: "DISPATCH_ERROR_UNKNOWN_PAYLOAD",
-		2: "DISPATCH_ERROR_NO_DISPATCH_HANDLER",
-		3: "DISPATCH_ERROR_HANDLER_QUEUE_FULL",
-		4: "DISPATCH_ERROR_CLIENT_RETURNED_UNKNOWN",
-		5: "DISPATCH_ERROR_DISPATCH_QUEUE_FULL",
-		6: "DISPATCH_ERROR_CLOSED",
-		7: "DISPATCH_ERROR_REPLY_DESERIALISATION",
-		8: "DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT",
-		9: "DISPATCH_ERROR_DEFERRED_LIMIT_REACHED",
+		0:  "DISPATCH_ERROR_UNSPECIFIED",
+		1:  "DISPATCH_ERROR_UNKNOWN_PAYLOAD",
+		2:  "DISPATCH_ERROR_NO_DISPATCH_HANDLER",
+		3:  "DISPATCH_ERROR_HANDLER_QUEUE_FULL",
+		4:  "DISPATCH_ERROR_CLIENT_RETURNED_UNKNOWN",
+		5:  "DISPATCH_ERROR_DISPATCH_QUEUE_FULL",
+		6:  "DISPATCH_ERROR_CLOSED",
+		7:  "DISPATCH_ERROR_REPLY_DESERIALISATION",
+		8:  "DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT",
+		9:  "DISPATCH_ERROR_DEFERRED_LIMIT_REACHED",
+		10: "DISPATCH_ERROR_RESPONSE_TOO_LARGE",
 	}
 	DispatchResponse_DispatchError_value = map[string]int32{
 		"DISPATCH_ERROR_UNSPECIFIED":             0,
@@ -95,6 +99,7 @@ var (
 		"DISPATCH_ERROR_REPLY_DESERIALISATION":   7,
 		"DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT":    8,
 		"DISPATCH_ERROR_DEFERRED_LIMIT_REACHED":  9,
+		"DISPATCH_ERROR_RESPONSE_TOO_LARGE":      10,
 	}
 )
 
@@ -443,11 +448,11 @@ const file_rc_x509_protocol_v1_dispatch_proto_rawDesc = "" +
 	"\x0fDispatchRequest\x12%\n" +
 	"\x0ecorrelation_id\x18\x01 \x01(\x04R\rcorrelationId\x12E\n" +
 	"\tsignature\x18\x02 \x01(\v2'.rc.x509.signature.v1.DetachedSignatureR\tsignature\x128\n" +
-	"\x18encoded_dispatch_request\x18\x03 \x01(\fR\x16encodedDispatchRequest\"\xec\x04\n" +
+	"\x18encoded_dispatch_request\x18\x03 \x01(\fR\x16encodedDispatchRequest\"\x93\x05\n" +
 	"\x10DispatchResponse\x12%\n" +
 	"\x0ecorrelation_id\x18\x01 \x01(\x04R\rcorrelationId\x12K\n" +
 	"\x05error\x18\x02 \x01(\x0e23.rc.x509.protocol.v1.DispatchResponse.DispatchErrorH\x00R\x05error\x12H\n" +
-	"\apayload\x18\x03 \x01(\v2,.rc.x509.protocol.v1.DispatchResponsePayloadH\x00R\apayload\"\x8f\x03\n" +
+	"\apayload\x18\x03 \x01(\v2,.rc.x509.protocol.v1.DispatchResponsePayloadH\x00R\apayload\"\xb6\x03\n" +
 	"\rDispatchError\x12\x1e\n" +
 	"\x1aDISPATCH_ERROR_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eDISPATCH_ERROR_UNKNOWN_PAYLOAD\x10\x01\x12&\n" +
@@ -458,7 +463,9 @@ const file_rc_x509_protocol_v1_dispatch_proto_rawDesc = "" +
 	"\x15DISPATCH_ERROR_CLOSED\x10\x06\x12(\n" +
 	"$DISPATCH_ERROR_REPLY_DESERIALISATION\x10\a\x12'\n" +
 	"#DISPATCH_ERROR_HANDLER_EXEC_TIMEOUT\x10\b\x12)\n" +
-	"%DISPATCH_ERROR_DEFERRED_LIMIT_REACHED\x10\tB\b\n" +
+	"%DISPATCH_ERROR_DEFERRED_LIMIT_REACHED\x10\t\x12%\n" +
+	"!DISPATCH_ERROR_RESPONSE_TOO_LARGE\x10\n" +
+	"B\b\n" +
 	"\x06result\"\xbd\x01\n" +
 	"\x16DispatchRequestPayload\x12F\n" +
 	"\rconnection_id\x18\x01 \x01(\v2!.rc.x509.protocol.v1.ConnectionIdR\fconnectionId\x12P\n" +
