@@ -63,6 +63,12 @@ impl MockIOServer {
             .expect("mock transport timeout: recv from client")
     }
 
+    /// Return a message the client has already sent, if any, without
+    /// waiting.
+    pub(crate) fn try_recv(&mut self) -> Option<ClientToServer> {
+        self.to_server.try_recv().ok()
+    }
+
     pub(crate) async fn send(
         &mut self,
         v: Result<ServerToClient, DecodingError>,

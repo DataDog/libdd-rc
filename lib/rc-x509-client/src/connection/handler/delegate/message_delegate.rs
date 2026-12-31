@@ -115,6 +115,10 @@ where
     async fn process(self, msg: Result<ServerToClient, DecodingError>, reply: &mut IO) -> Self {
         Self(Self::process_impl(self.0, msg, reply).await)
     }
+
+    fn is_active(&self) -> bool {
+        matches!(self.0, State::Active(_))
+    }
 }
 
 #[cfg(test)]

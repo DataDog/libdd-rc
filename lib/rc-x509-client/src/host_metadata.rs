@@ -18,9 +18,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use futures::Stream;
 use tokio::sync::watch;
-use tokio_stream::wrappers::WatchStream;
 
 /// The latest metadata reported by the host application.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -52,8 +50,8 @@ fn normalise_tags(tags: impl IntoIterator<Item = impl AsRef<str>>) -> Arc<BTreeS
 
 /// Publishes the metadata reported by an `rc-x509-client` instance.
 ///
-/// The latest metadata is kept, and every stream from [`Self::subscribe()`]
-/// yields it when it changes.
+/// The latest metadata is kept, and every receiver from [`Self::subscribe()`]
+/// is notified when it changes.
 #[derive(Debug, Clone)]
 pub struct HostMetadataPublisher(Arc<watch::Sender<HostMetadata>>);
 
@@ -75,10 +73,9 @@ impl HostMetadataPublisher {
         self.0.borrow().clone()
     }
 
-    /// A stream of the metadata changes published after this call, ending once
-    /// every [`HostMetadataPublisher`] has been dropped.
-    pub(crate) fn subscribe(&self) -> impl Stream<Item = HostMetadata> + use<> {
-        WatchStream::from_changes(self.0.subscribe())
+    /// A receiver that tracks metadata changes published after this call.
+    pub(crate) fn subscribe(&self) -> watch::Receiver<HostMetadata> {
+        self.0.subscribe()
     }
 
     /// Replace the full set of host tags. Subscribers are notified only if the
@@ -98,7 +95,6 @@ impl HostMetadataPublisher {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
-    use tokio_stream::StreamExt;
 
     use super::*;
 
@@ -174,31 +170,31 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn test_subscribe_yields_later_changes() {
+    #[test]
+    fn test_subscribe_tracks_later_changes() {
         let publisher = HostMetadataPublisher::new();
         publisher.set_tags(["env:prod"]);
 
-        let changes = publisher.subscribe();
-        tokio::pin!(changes);
+        let mut changes = publisher.subscribe();
+        assert!(!changes.has_changed().unwrap());
 
-        // Setting the same tags again isn't a change, so the first item is the
-        // next different set.
+        // Setting the same tags again isn't a change.
         publisher.set_tags(["env:prod"]);
-        publisher.set_tags(["env:staging"]);
+        assert!(!changes.has_changed().unwrap());
 
-        let metadata = changes.next().await.expect("publisher is alive");
+        publisher.set_tags(["env:staging"]);
+        assert!(changes.has_changed().unwrap());
+        let metadata = changes.borrow_and_update().clone();
         assert_eq!(Vec::from_iter(metadata.tags()), ["env:staging"]);
     }
 
-    #[tokio::test]
-    async fn test_subscribe_ends_once_publisher_dropped() {
+    #[test]
+    fn test_subscribe_errors_once_publisher_dropped() {
         let publisher = HostMetadataPublisher::new();
         let changes = publisher.subscribe();
-        tokio::pin!(changes);
 
         drop(publisher);
-        assert!(changes.next().await.is_none());
+        assert!(changes.has_changed().is_err());
     }
 
     proptest! {

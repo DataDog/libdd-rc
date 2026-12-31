@@ -37,6 +37,10 @@ pub(super) trait ServerMessageDelegate<IO: SendToServer>:
         msg: Result<ServerToClient, DecodingError>,
         reply: &mut IO,
     ) -> impl Future<Output = Self> + Send + Sync;
+
+    /// Returns true once the handshake has completed, until any protocol
+    /// error.
+    fn is_active(&self) -> bool;
 }
 
 /// A subtype of a [`Connection`] implementation, capable of sending responses
