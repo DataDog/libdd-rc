@@ -16,7 +16,10 @@ use std::{sync::Arc, time::Duration};
 
 use futures::{Stream, pin_mut};
 use rc_x509_proto::protocol::v1;
-use tokio::time::Instant;
+use tokio::{
+    sync::watch,
+    time::{Instant, MissedTickBehavior},
+};
 use tokio_stream::StreamExt;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, trace, warn};
@@ -30,8 +33,8 @@ use crate::{
     instance_state::InstanceState,
 };
 
-/// The minimum interval between two `MetadataUpdate` messages.
-const MIN_METADATA_UPDATE_INTERVAL: Duration = Duration::from_secs(60);
+/// How often the connection checks for host metadata changes to report.
+const METADATA_UPDATE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The control loop for a single connection to the RC backend.
 #[derive(Debug)]
@@ -113,26 +116,21 @@ where
         let server_messages = self.io.take_recv_stream().expect("first call");
 
         // The ClientHello carries a snapshot of the host metadata taken when it
-        // is built. Later changes are reported in MetadataUpdates once the
-        // handshake completes, at most once per MIN_METADATA_UPDATE_INTERVAL.
-        // Subscribe before building it so that no change is missed. The stream
-        // is a watch, so changes made while the arm below is disabled collapse
-        // into one, yielding only the latest when it is re-enabled.
-        let host_metadata_changes = self.instance_state.host_metadata().subscribe();
-        let mut last_reported = self.instance_state.host_metadata().latest();
+        // is built. Subscribe before building it so changes made during the
+        // handshake are picked up on the first tick once it completes.
+        let mut metadata_watch = self.instance_state.host_metadata().subscribe();
+        let mut last_reported = metadata_watch.borrow().clone();
 
         // The first action is to send the connection-opening ClientHello
         // handshake message to begin the protocol. The ClientHelloAck will be
         // handled via the delegate path below.
         self.delegate = self.delegate.send_hello(&mut self.io).await;
 
-        let metadata_cooldown = tokio::time::sleep(Duration::ZERO);
-        let mut in_metadata_cooldown = false;
+        let mut metadata_ticker = tokio::time::interval(METADATA_UPDATE_INTERVAL);
+        metadata_ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
 
         pin_mut!(dispatch_ack);
         pin_mut!(server_messages);
-        pin_mut!(host_metadata_changes);
-        pin_mut!(metadata_cooldown);
 
         loop {
             tokio::select! {
@@ -162,38 +160,36 @@ where
                     }
                 }
 
-                v = host_metadata_changes.next(), if self.delegate.is_active() && !in_metadata_cooldown => {
-                    match v {
-                        Some(latest) => {
-                            if self.report_host_metadata(&mut last_reported, latest).await {
-                                metadata_cooldown
-                                    .as_mut()
-                                    .reset(Instant::now() + MIN_METADATA_UPDATE_INTERVAL);
-                                in_metadata_cooldown = true;
-                            }
-                        }
-                        // InstanceState holds the publisher for as long as
-                        // any connection runs.
-                        None => { error!("unexpected host metadata publisher shutdown"); return }
+                _ = metadata_ticker.tick(), if self.delegate.is_active() => {
+                    if self
+                        .report_host_metadata(&mut metadata_watch, &mut last_reported)
+                        .await
+                        .is_err()
+                    {
+                        // InstanceState holds the publisher for as long as any
+                        // connection runs.
+                        error!("unexpected host metadata publisher shutdown");
+                        return;
                     }
-                }
-
-                _ = &mut metadata_cooldown, if in_metadata_cooldown => {
-                    in_metadata_cooldown = false;
                 }
             };
         }
     }
 
-    /// Send `latest` to the backend in a `MetadataUpdate` if it differs from
-    /// `last_reported`, returning true if an update was sent.
+    /// Send the latest host metadata in a `MetadataUpdate` if it has changed
+    /// since `last_reported`.
     async fn report_host_metadata(
         &mut self,
+        metadata_watch: &mut watch::Receiver<HostMetadata>,
         last_reported: &mut HostMetadata,
-        latest: HostMetadata,
-    ) -> bool {
+    ) -> Result<(), watch::error::RecvError> {
+        if !metadata_watch.has_changed()? {
+            return Ok(());
+        }
+
+        let latest = metadata_watch.borrow_and_update().clone();
         if latest == *last_reported {
-            return false;
+            return Ok(());
         }
 
         // An empty list of host tags in a MetadataUpdate means they are
@@ -202,7 +198,7 @@ where
         // TODO: report clearing the host tags once the protocol supports it.
         if latest.tags().is_empty() {
             warn!("host tags cleared, which can't be reported to the backend");
-            return false;
+            return Ok(());
         }
 
         *last_reported = latest.clone();
@@ -213,7 +209,7 @@ where
             &self.stop,
         )
         .await;
-        true
+        Ok(())
     }
 
     async fn server_message(mut self, msg: Result<ServerToClient, DecodingError>) -> Self {
@@ -446,8 +442,8 @@ mod tests {
         }
     }
 
-    /// A change to the host tags after the handshake is sent to the backend as
-    /// a MetadataUpdate carrying the full set.
+    /// A change to the host tags after the handshake is sent to the backend on
+    /// the next metadata tick as a MetadataUpdate carrying the full set.
     #[tokio::test(start_paused = true)]
     async fn test_host_metadata_change_reported_after_handshake() {
         let host_metadata = HostMetadataPublisher::new();
@@ -457,6 +453,7 @@ mod tests {
         actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(["env:prod", "app:web"]);
+        tokio::time::advance(METADATA_UPDATE_INTERVAL).await;
         assert_eq!(actor.recv_metadata_update().await, ["app:web", "env:prod"]);
 
         actor.stop().await;
@@ -508,29 +505,30 @@ mod tests {
         actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(&[] as &[&str]);
-        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
+        actor
+            .assert_nothing_sent_for(METADATA_UPDATE_INTERVAL + Duration::from_secs(1))
+            .await;
 
         // The backend still has the original tags, so setting them again is
         // no change to report either.
         host_metadata.set_tags(["env:prod"]);
-        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
+        actor
+            .assert_nothing_sent_for(METADATA_UPDATE_INTERVAL + Duration::from_secs(1))
+            .await;
 
         actor.stop().await;
     }
 
-    /// After a MetadataUpdate, later changes wait for the update interval to
-    /// end, and then only the latest is reported.
+    /// Multiple changes within a single update interval collapse so that only
+    /// the latest is reported when the interval elapses.
     #[tokio::test(start_paused = true)]
     async fn test_host_metadata_updates_throttled() {
         let host_metadata = HostMetadataPublisher::new();
         host_metadata.set_tags(["env:prod"]);
         let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
         actor.ack_hello(&client_nonce).await;
+        let tick_at = Instant::now();
         actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
-
-        host_metadata.set_tags(["env:staging"]);
-        assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
-        let sent_at = Instant::now();
 
         host_metadata.set_tags(["env:dev"]);
         actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
@@ -540,7 +538,7 @@ mod tests {
         // Just before the interval ends, nothing has been sent yet.
         actor
             .assert_nothing_sent_for(
-                MIN_METADATA_UPDATE_INTERVAL - sent_at.elapsed() - Duration::from_millis(1),
+                METADATA_UPDATE_INTERVAL - tick_at.elapsed() - Duration::from_millis(1),
             )
             .await;
 
@@ -551,8 +549,8 @@ mod tests {
         actor.stop().await;
     }
 
-    /// A change held by the update interval and reverted before it ends is not
-    /// reported.
+    /// A change made within the update interval and reverted before the next
+    /// tick is not reported.
     #[tokio::test(start_paused = true)]
     async fn test_throttled_host_metadata_reverted_not_reported() {
         let host_metadata = HostMetadataPublisher::new();
@@ -562,33 +560,14 @@ mod tests {
         actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
 
         host_metadata.set_tags(["env:staging"]);
+        tokio::time::advance(METADATA_UPDATE_INTERVAL).await;
         assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
 
         host_metadata.set_tags(["env:dev"]);
         host_metadata.set_tags(["env:staging"]);
         actor
-            .assert_nothing_sent_for(MIN_METADATA_UPDATE_INTERVAL + Duration::from_secs(1))
+            .assert_nothing_sent_for(METADATA_UPDATE_INTERVAL + Duration::from_secs(1))
             .await;
-
-        actor.stop().await;
-    }
-
-    /// Once the update interval has passed, a change is reported straight
-    /// away.
-    #[tokio::test(start_paused = true)]
-    async fn test_host_metadata_reported_immediately_after_interval() {
-        let host_metadata = HostMetadataPublisher::new();
-        host_metadata.set_tags(["env:prod"]);
-        let (mut actor, client_nonce) = RunningActor::start(host_metadata.clone()).await;
-        actor.ack_hello(&client_nonce).await;
-        actor.assert_nothing_sent_for(Duration::from_secs(1)).await;
-
-        host_metadata.set_tags(["env:staging"]);
-        assert_eq!(actor.recv_metadata_update().await, ["env:staging"]);
-
-        tokio::time::advance(MIN_METADATA_UPDATE_INTERVAL).await;
-        host_metadata.set_tags(["env:dev"]);
-        assert_eq!(actor.recv_metadata_update().await, ["env:dev"]);
 
         actor.stop().await;
     }
